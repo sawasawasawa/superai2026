@@ -54,14 +54,15 @@ async function getExaKey() {
 
 const HEADERS = { 'content-type': 'application/json' };
 const ok = (body) => ({ statusCode: 200, headers: HEADERS, body: JSON.stringify(body) });
-const err = (code, msg) => ({ statusCode: code, headers: HEADERS, body: JSON.stringify({ error: msg }) });
+const err = (code, msg, message) => ({ statusCode: code, headers: HEADERS, body: JSON.stringify(message ? { error: msg, message } : { error: msg }) });
 
 function parseBody(event) {
   try { return event.body ? JSON.parse(event.body) : {}; } catch { return {}; }
 }
 
 function getPathId(event) {
-  return (event.pathParameters && event.pathParameters.id) || null;
+  // Survive a direct invoke (no pathParameters) by parsing rawPath as a fallback.
+  return event.pathParameters?.id || event.rawPath?.match(/^\/prep\/([^/]+)\//)?.[1] || null;
 }
 
 // Determine which route was called.
@@ -160,6 +161,12 @@ async function handleResolve(event) {
     : { name: candidateId };
 
   const scoutResult = await scout({ person: enrichedPerson, exaKey });
+
+  // A name-only candidateId usually re-triggers disambiguation; don't brief on an empty dossier.
+  if (scoutResult.candidates && !scoutResult.dossier) {
+    return err(422, 'ambiguous', 'Pass the candidate URL from the candidates list (candidate.id/url) to resolve.');
+  }
+
   const dossier = (scoutResult.dossier) || {};
 
   const modelId = process.env.MODEL_ID;
