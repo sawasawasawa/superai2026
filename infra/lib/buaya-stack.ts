@@ -187,6 +187,32 @@ export class BuayaStack extends cdk.Stack {
     exaSecret.grantRead(prepFn);
     prepFn.addToRolePolicy(bedrockInvoke);
 
+    // --- Live Copilot (Chunk 4): WS `bind` + `copilot` tick over the existing WebSocket ---
+    // bind: associate this connection with a prep session (sets sessionId on the Connections row).
+    const wsBindFn = makeFn('WsBindFn', 'ws-bind', { TABLE_NAME: connections.tableName });
+    connections.grantWriteData(wsBindFn);
+
+    // copilot: per-tick loop -> Claude auto-checks the checklist + emits direction-reactive nudges.
+    const copilotFn = makeFn('CopilotFn', 'copilot', {
+      PREP_TABLE: prepTable.tableName,
+      TABLE_NAME: connections.tableName,
+      // Same enabled Opus 4.6 the other Bedrock handlers use (Sonnet 4.6 is subscription-blocked).
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(30) });
+    copilotFn.addToRolePolicy(bedrockInvoke);
+    prepTable.grantReadData(copilotFn);
+    connections.grantReadData(copilotFn);
+
+    wsApi.addRoute('bind', { integration: new WebSocketLambdaIntegration('BindInt', wsBindFn) });
+    wsApi.addRoute('copilot', { integration: new WebSocketLambdaIntegration('CopilotInt', copilotFn) });
+
+    // The Copilot pushes ticks straight back over the WebSocket (same pattern as pushFn).
+    copilotFn.addEnvironment(
+      'CALLBACK_URL',
+      `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
+    );
+    wsApi.grantManageConnections(copilotFn);
+
     const httpApi = new HttpApi(this, 'BuayaHttp', {
       corsPreflight: {
         allowOrigins: ['*'],
