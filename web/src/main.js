@@ -189,12 +189,102 @@ function renderBrowse() {
   const groups = activeTopic ? allGroups.filter((g) => (g.topics || []).includes(activeTopic)) : allGroups;
   if (!groups.length) { box.textContent = activeTopic ? "no recordings tagged “" + activeTopic + "”" : "no recordings"; return; }
   box.innerHTML = groups.map(renderGroup).join("");
-  box.querySelectorAll("button[data-tss]").forEach((b) =>
+  box.querySelectorAll(".kbbtn").forEach((b) =>
     b.addEventListener("click", () => toggleGroup(JSON.parse(b.dataset.tss), b.dataset.shared !== "true")),
+  );
+  box.querySelectorAll(".viewbtn").forEach((b) =>
+    b.addEventListener("click", () => toggleExpand(b)),
   );
   box.querySelectorAll(".rec .tag[data-topic]").forEach((el) =>
     el.addEventListener("click", () => { activeTopic = el.dataset.topic; renderTopicFilter(); renderBrowse(); }),
   );
+}
+
+// --- click into a recording: fetch the full row, diarize, allow naming speakers ---
+
+// Fetch the full transcript (+ saved speaker names) for a session's clip timestamps.
+async function fetchFull(uid, tss) {
+  const parts = [];
+  let speakers = {};
+  for (const ts of tss) {
+    try {
+      const r = await fetch(`${API}/event?userId=${encodeURIComponent(uid)}&ts=${ts}`);
+      const row = await r.json();
+      if (row) {
+        if (row.text) parts.push(row.text);
+        if (row.speakers && !Object.keys(speakers).length) speakers = row.speakers;
+      }
+    } catch (e) { /* skip this clip */ }
+  }
+  return { text: parts.join("\n\n"), speakers };
+}
+
+// Parse Amazon Transcribe diarized text ("spk_0: ... spk_1: ...") into speaker turns.
+// Falls back to a single block when there are no speaker labels (e.g. stream-only rows).
+function parseDiarized(text) {
+  const s = String(text || "").trim();
+  if (!s) return { speakers: [], turns: [] };
+  if (!/spk_\d+\s*:/.test(s)) return { speakers: [], turns: [{ speaker: null, text: s }] };
+  const parts = s.split(/\s*(spk_\d+)\s*:\s*/); // [pre, spk, txt, spk, txt, ...]
+  const turns = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const txt = (parts[i + 1] || "").trim();
+    if (txt) turns.push({ speaker: parts[i], text: txt });
+  }
+  const speakers = [...new Set(turns.map((t) => t.speaker))];
+  return { speakers, turns };
+}
+
+// Render the full transcript, applying a label->name map (names optional).
+function renderTranscript(parsed, names) {
+  if (!parsed.turns.length) return `<div class="full">(empty transcript)</div>`;
+  if (!parsed.speakers.length) return `<div class="full">${escapeHtml(parsed.turns[0].text)}</div>`;
+  return `<div class="full">` + parsed.turns.map((t) => {
+    const who = (names && names[t.speaker]) || t.speaker;
+    return `<div class="turn"><span class="spk">${escapeHtml(who)}</span> ${escapeHtml(t.text)}</div>`;
+  }).join("") + `</div>`;
+}
+
+// Editor to assign a human name to each detected speaker label.
+function speakerEditor(speakers, names) {
+  if (!speakers.length) return "";
+  const rows = speakers.map((spk) =>
+    `<div class="spkrow"><span class="spk">${escapeHtml(spk)}</span>` +
+    `<input class="spkname" data-spk="${escapeHtml(spk)}" value="${escapeHtml((names && names[spk]) || "")}" placeholder="name"/></div>`,
+  ).join("");
+  return `<div class="spkedit"><div class="dlabel">Speaker names</div>${rows}<button class="savespk">Save names</button></div>`;
+}
+
+function renderExpansion(exp, uid, ts, parsed, names) {
+  exp.innerHTML = speakerEditor(parsed.speakers, names) + renderTranscript(parsed, names);
+  const save = exp.querySelector(".savespk");
+  if (save) save.addEventListener("click", async () => {
+    const next = {};
+    exp.querySelectorAll(".spkname").forEach((i) => { if (i.value.trim()) next[i.dataset.spk] = i.value.trim(); });
+    save.textContent = "saving...";
+    try {
+      await fetch(`${API}/events`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ userId: uid, ts: Number(ts), speakers: next }),
+      });
+      renderExpansion(exp, uid, ts, parsed, next); // re-render with names applied
+    } catch (e) { save.textContent = "save failed, retry"; }
+  });
+}
+
+async function toggleExpand(btn) {
+  const exp = btn.parentElement.nextElementSibling; // the .exp div after .recactions
+  if (exp.style.display === "block") { exp.style.display = "none"; btn.textContent = "View full transcript"; return; }
+  exp.style.display = "block";
+  btn.textContent = "Hide transcript";
+  if (exp.dataset.loaded) return;
+  exp.innerHTML = "loading...";
+  const uid = btn.dataset.uid;
+  const tss = JSON.parse(btn.dataset.tss);
+  const { text, speakers } = await fetchFull(uid, tss);
+  renderExpansion(exp, uid, tss[0], parseDiarized(text), speakers || {});
+  exp.dataset.loaded = "1";
 }
 
 // Compact card: name, hour, length (est) + word count, summary, topic tags, first sentence.
@@ -209,10 +299,11 @@ function renderGroup(g) {
     ? `<div class="topics">${g.topics.map((t) => `<span class="tag" data-topic="${escapeHtml(t)}">${escapeHtml(t)}</span>`).join("")}</div>`
     : "";
   const preview = g.preview ? `<div class="first">${escapeHtml(g.preview)}</div>` : "";
-  const btn = mine
-    ? `<button data-tss='${JSON.stringify(g.tss)}' data-shared="${g.anyShared}">${g.anyShared ? "Remove from KB" : "Add to KB"}</button>`
+  const kbBtn = mine
+    ? `<button class="kbbtn" data-tss='${JSON.stringify(g.tss)}' data-shared="${g.anyShared}">${g.anyShared ? "Remove from KB" : "Add to KB"}</button>`
     : "";
-  return `<div class="rec"><div class="meta">${escapeHtml(g.userId)} &middot; ${when}${len ? " &middot; " + len : ""} &nbsp; ${badge}</div>${summary}${topics}${preview}${btn}</div>`;
+  const viewBtn = `<button class="viewbtn" data-uid="${escapeHtml(g.userId)}" data-tss='${JSON.stringify(g.tss)}'>View full transcript</button>`;
+  return `<div class="rec"><div class="meta">${escapeHtml(g.userId)} &middot; ${when}${len ? " &middot; " + len : ""} &nbsp; ${badge}</div>${summary}${topics}${preview}<div class="recactions">${viewBtn}${kbBtn}</div><div class="exp" style="display:none"></div></div>`;
 }
 
 async function toggleGroup(tss, makeShared) {

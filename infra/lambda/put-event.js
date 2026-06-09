@@ -25,7 +25,8 @@ exports.handler = async (event) => {
   const userId = String(body.userId);
   const ts = body.ts ? Number(body.ts) : Date.now(); // stable ts => one row per session
 
-  const hasMeta = body.people !== undefined || body.emailDraft !== undefined || body.durationMs !== undefined;
+  const hasMeta = body.people !== undefined || body.emailDraft !== undefined
+    || body.durationMs !== undefined || body.speakers !== undefined;
   if (hasMeta) {
     const sets = [];
     const names = {};
@@ -45,6 +46,16 @@ exports.handler = async (event) => {
       sets.push('#durationMs = :durationMs');
       names['#durationMs'] = 'durationMs';
       values[':durationMs'] = Number(body.durationMs) || 0;
+    }
+    if (body.speakers !== undefined) {
+      // Map of diarization label -> human name, e.g. { spk_0: "Megan", spk_1: "Stephane" }.
+      const sp = {};
+      if (body.speakers && typeof body.speakers === 'object') {
+        for (const k of Object.keys(body.speakers)) sp[String(k)] = String(body.speakers[k] || '');
+      }
+      sets.push('#speakers = :speakers');
+      names['#speakers'] = 'speakers';
+      values[':speakers'] = sp;
     }
     // Seed row defaults only if the row does not exist yet (so a later transcript/analysis
     // write is not overridden, and an analysis-first ordering is not stomped).

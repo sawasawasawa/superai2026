@@ -166,6 +166,11 @@ export class BuayaStack extends cdk.Stack {
     httpApi.addRoutes({ path: '/events', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PutEventInt', putEventFn) });
     httpApi.addRoutes({ path: '/users/{userId}/events', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('ListEventsInt', listEventsFn) });
 
+    // Full single row (text + analysis + speakers) for the click-into-transcript view.
+    const getEventFn = makeFn('GetEventFn', 'get-event', { EVENTS_TABLE: eventsTable.tableName });
+    eventsTable.grantReadData(getEventFn);
+    httpApi.addRoutes({ path: '/event', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('GetEventInt', getEventFn) });
+
     // Shared, searchable knowledgebase across all users.
     const searchEventsFn = makeFn('SearchEventsFn', 'search-events', { EVENTS_TABLE: eventsTable.tableName });
     eventsTable.grantReadData(searchEventsFn);
@@ -174,7 +179,7 @@ export class BuayaStack extends cdk.Stack {
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
       EVENTS_TABLE: eventsTable.tableName,
-      MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0',
+      MODEL_ID: 'us.anthropic.claude-sonnet-4-6',
     });
     cleanFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantWriteData(cleanFn);
@@ -243,7 +248,7 @@ export class BuayaStack extends cdk.Stack {
       {
         EVENTS_TABLE: eventsTable.tableName,
         RECORDINGS_BUCKET: recordings.bucketName,
-        MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0',
+        MODEL_ID: 'us.anthropic.claude-sonnet-4-6',
         EXA_SECRET_ARN: exaSecret.secretArn,
       },
       { timeout: cdk.Duration.minutes(2), memorySize: 512 },
@@ -271,7 +276,7 @@ export class BuayaStack extends cdk.Stack {
     const enrichFn = makeFn(
       'EnrichEventsFn',
       'enrich-events',
-      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0' },
+      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-sonnet-4-6' },
       { timeout: cdk.Duration.minutes(5), memorySize: 512 },
     );
     enrichFn.addToRolePolicy(bedrockInvoke);
