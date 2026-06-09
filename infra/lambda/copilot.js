@@ -11,10 +11,11 @@
  * briefer-core.js (strict-JSON parse + fence strip + safe fallback).
  */
 
-const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { BedrockRuntimeClient } = require('@aws-sdk/client-bedrock-runtime');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand } = require('@aws-sdk/lib-dynamodb');
 const { ApiGatewayManagementApiClient, PostToConnectionCommand } = require('@aws-sdk/client-apigatewaymanagementapi');
+const { converse } = require('./bedrock-converse');
 
 const br = new BedrockRuntimeClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
@@ -55,16 +56,15 @@ exports.handler = async (event) => {
   const prompt = buildPrompt(session, recentWindow);
   let tick = EMPTY_TICK;
   try {
-    const r = await sendWithRetry(new ConverseCommand({
-      modelId: MODEL,
+    const { response } = await converse(br, {
       messages: [{ role: 'user', content: [{ text: prompt }] }],
       inferenceConfig: { maxTokens: 700, temperature: 0.3 },
-    }));
-    const rawText = (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+    }, MODEL);
+    const rawText = (response.output.message.content || []).map((c) => c.text || '').join('').trim();
     tick = parseTick(rawText);
   } catch (e) {
     // Fail open: a bad tick must never break the live loop.
-    console.error('copilot: bedrock call failed', e && e.message);
+    console.error('copilot: bedrock call failed (all models)', e && e.message);
     tick = EMPTY_TICK;
   }
 
@@ -170,20 +170,4 @@ function parseTick(rawText) {
     console.warn('copilot: tick JSON parse failed, returning empty tick. Raw:', String(rawText).slice(0, 200));
     return EMPTY_TICK;
   }
-}
-
-// --- Retry helper (same pattern as clean-transcript.js / briefer-core.js) ---
-
-async function sendWithRetry(cmd, tries = 3) {
-  const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException'];
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try { return await br.send(cmd); }
-    catch (e) {
-      lastErr = e;
-      if (!RETRYABLE.includes(e && e.name)) throw e;
-      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
-    }
-  }
-  throw lastErr;
 }

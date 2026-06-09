@@ -12,15 +12,7 @@
  * Imported by: prep.js
  */
 
-const { ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
-
-const RETRYABLE = [
-  'AccessDeniedException',
-  'ThrottlingException',
-  'ServiceUnavailableException',
-  'ModelNotReadyException',
-  'ModelTimeoutException',
-];
+const { converse } = require('./bedrock-converse');
 
 /**
  * @param {{
@@ -39,14 +31,13 @@ async function brief({ dossier, intent, template, profile, priorEvents, bedrock,
 
   let rawText = '';
   try {
-    const r = await sendWithRetry(bedrock, new ConverseCommand({
-      modelId,
+    const { response } = await converse(bedrock, {
       messages: [{ role: 'user', content: [{ text: prompt }] }],
       inferenceConfig: { maxTokens: 1500, temperature: 0.3 },
-    }));
-    rawText = (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+    }, modelId);
+    rawText = (response.output.message.content || []).map((c) => c.text || '').join('').trim();
   } catch (e) {
-    console.error('briefer-core: Bedrock call failed', e && e.message);
+    console.error('briefer-core: Bedrock call failed (all models)', e && e.message);
     return fallback(intent);
   }
 
@@ -157,21 +148,6 @@ function fallback(intent) {
     briefing: `Limited public information available. Prepare by researching them directly. Intent: ${intent || 'general meeting'}.`,
     checklist: base,
   };
-}
-
-// --- Retry helper (same pattern as clean-transcript.js) ---
-
-async function sendWithRetry(client, cmd, tries = 5) {
-  let lastErr;
-  for (let i = 0; i < tries; i++) {
-    try { return await client.send(cmd); }
-    catch (e) {
-      lastErr = e;
-      if (!RETRYABLE.includes(e && e.name)) throw e;
-      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
-    }
-  }
-  throw lastErr;
 }
 
 module.exports = { brief };
