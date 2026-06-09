@@ -4,7 +4,16 @@ const { DynamoDBDocumentClient, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
 const br = new BedrockRuntimeClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
-const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
+const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
+const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
+
+async function cleanWith(modelId, prompt) {
+  const r = await sendWithRetry(new ConverseCommand({
+    modelId, messages: [{ role: 'user', content: [{ text: prompt }] }],
+    inferenceConfig: { maxTokens: 2000, temperature: 0.2 },
+  }));
+  return (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+}
 
 // POST /clean { userId, text } -> Claude on Bedrock cleans a noisy conference transcript,
 // stores the result as a `cleaned` event, returns it.
@@ -26,15 +35,15 @@ exports.handler = async (event) => {
 
   let cleaned = '';
   try {
-    const r = await sendWithRetry(new ConverseCommand({
-      modelId: MODEL,
-      messages: [{ role: 'user', content: [{ text: prompt }] }],
-      inferenceConfig: { maxTokens: 2000, temperature: 0.2 },
-    }));
-    cleaned = (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+    cleaned = await cleanWith(MODEL, prompt);
   } catch (e) {
-    // surface the real reason (e.g. model access not enabled) so we can diagnose
-    return { statusCode: 502, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: 'bedrock', name: e.name, message: (e.message || '').slice(0, 300) }) };
+    // Primary (Opus) is in a denied window. Fall back to Nova so /clean never hard-fails.
+    console.warn('primary clean model failed, falling back to', FALLBACK, e && e.name);
+    try {
+      cleaned = await cleanWith(FALLBACK, prompt);
+    } catch (e2) {
+      return { statusCode: 502, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: 'bedrock', name: e2.name, message: (e2.message || '').slice(0, 300) }) };
+    }
   }
 
   const item = { userId: String(body.userId), ts: body.ts ? Number(body.ts) : Date.now(), type: 'cleaned', text: cleaned };

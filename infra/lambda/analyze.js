@@ -10,7 +10,8 @@ const s3 = new S3Client({});
 const sm = new SecretsManagerClient({});
 const br = new BedrockRuntimeClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
-const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
+const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
+const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
 
 // EventBridge: "Transcribe Job State Change". On COMPLETED we fetch the batch transcript, clean +
 // analyze it (enrichment + courtroom verdict, with an optional Exa people-search), then UPGRADE the
@@ -112,12 +113,14 @@ exports.handler = async (event) => {
 
 // --- helpers ---
 async function converse(prompt, maxTokens) {
-  const cmd = new ConverseCommand({
-    modelId: MODEL,
+  const mk = (modelId) => new ConverseCommand({
+    modelId,
     messages: [{ role: 'user', content: [{ text: prompt }] }],
     inferenceConfig: { maxTokens: maxTokens || 1500, temperature: 0.2 },
   });
-  const r = await sendWithRetry(cmd);
+  let r;
+  try { r = await sendWithRetry(mk(MODEL)); }
+  catch (e) { console.warn('primary model failed, falling back to', FALLBACK, e && e.name); r = await sendWithRetry(mk(FALLBACK)); }
   return (r.output.message.content || []).map((c) => c.text || '').join('').trim();
 }
 

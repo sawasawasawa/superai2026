@@ -2,24 +2,38 @@ const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
 const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
 
-const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const br = new BedrockRuntimeClient({});
-const MODEL = process.env.MODEL_ID || 'us.amazon.nova-lite-v1:0';
+const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
+const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
 
-// Maintenance Lambda with two modes (Bedrock runs here; the participant CLI role is denied it):
-//   default  -> tag rows: analysis.{summary, topics, words, preview}
-//   {mode:"diarize"} -> add diarizedText: an LLM best-effort speaker split (spk_0:/spk_1:...)
-//                       for rows with NO acoustic speaker labels (no audio existed to diarize).
-// Both are idempotent. {dry:true}/{limit:N} preview. Diarization is APPROXIMATE: with no audio,
-// the model infers turns from conversational cues. Real diarization needs Transcribe on the WAV.
+// Maintenance Lambda. Modes:
+//   default          -> tag rows: analysis.{summary, topics, words, preview, model}
+//   {mode:"diarize"} -> LLM speaker split -> diarizedText (spk_N)
+//   {mode:"probe", models:[...], tries:N} -> reliability test of model ids (success count)
+// Bedrock calls RETRY on transient denies and fall back to Nova so a feature never hard-fails.
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException', 'InternalServerException'];
 
-async function converse(prompt, maxTokens) {
+async function callModel(modelId, prompt, maxTokens) {
   const r = await br.send(new ConverseCommand({
-    modelId: MODEL,
+    modelId,
     messages: [{ role: 'user', content: [{ text: prompt }] }],
     inferenceConfig: { maxTokens: maxTokens || 300, temperature: 0.2 },
   }));
   return (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+}
+
+// Primary model with retries (the us.* cross-region profile lands on a different region each
+// try, so a retry usually escapes a region that is mid-subscription), then Nova as a backstop.
+async function converse(prompt, maxTokens) {
+  let lastErr;
+  for (let i = 0; i < 6; i++) {
+    try { return { text: await callModel(MODEL, prompt, maxTokens), model: MODEL }; }
+    catch (e) { lastErr = e; if (!RETRYABLE.includes(e && e.name)) throw e; await sleep(500 * (i + 1)); }
+  }
+  console.warn('primary model exhausted, falling back to', FALLBACK, lastErr && lastErr.name);
+  return { text: await callModel(FALLBACK, prompt, maxTokens), model: FALLBACK };
 }
 
 function parseLoose(s) {
@@ -29,7 +43,6 @@ function parseLoose(s) {
   if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
   return null;
 }
-
 const wordCount = (t) => String(t || '').trim().split(/\s+/).filter(Boolean).length;
 function firstSentence(t) {
   const s = String(t || '').replace(/\s+/g, ' ').trim();
@@ -50,54 +63,60 @@ async function scanAll() {
   return items;
 }
 
-// --- tag mode (summary / topics / words / preview) ---
-const needsTagging = (it) => {
+const isTranscript = (it) => {
   const type = it.type || 'transcript';
-  if (type === 'cleaned' || type === 'fragment') return false;
-  if (!it.text || String(it.text).trim().length < 20) return false;
-  return !(it.analysis && Array.isArray(it.analysis.topics));
+  return type !== 'cleaned' && type !== 'fragment' && it.text && String(it.text).trim().length >= 20;
 };
 
 async function tag(text) {
-  const raw = await converse(
+  const { text: raw, model } = await converse(
     'You label a conversation transcript. Return ONLY minified JSON with keys: ' +
-    'summary (<=2 neutral sentences) and topics (3 to 6 short lowercase tag strings, ' +
-    '1 to 2 words each). TRANSCRIPT:\n' + String(text).slice(0, 6000), 300);
+    'summary (<=2 neutral sentences) and topics (3 to 6 short lowercase tags, 1 to 2 words). ' +
+    'TRANSCRIPT:\n' + String(text).slice(0, 6000), 400);
   const j = parseLoose(raw) || {};
   const summary = (j.summary && String(j.summary).trim()) || '';
-  const topics = Array.isArray(j.topics)
-    ? j.topics.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 6) : [];
-  return { summary, topics };
+  const topics = Array.isArray(j.topics) ? j.topics.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 6) : [];
+  return { summary, topics, model };
 }
 
-// --- diarize mode (approximate, LLM, no audio) ---
-const needsDiarize = (it) => {
-  const type = it.type || 'transcript';
-  if (type === 'cleaned' || type === 'fragment') return false;
-  if (!it.text || String(it.text).trim().length < 40) return false;
-  if (/spk_\d+\s*:/.test(it.text)) return false; // already has acoustic labels
-  return !it.diarizedText;
-};
-
 async function diarize(text) {
-  const out = await converse(
+  const { text: out } = await converse(
     'Below is a raw conference conversation transcript with NO speaker labels. Split it into ' +
     'speaker turns by inserting "spk_0:", "spk_1:", etc. at each speaker change. Use the fewest ' +
     'speakers that fit. Do NOT change, add, or remove words. Each turn on its own line starting ' +
-    'with its speaker label. Output ONLY the labelled transcript.\n\nTRANSCRIPT:\n' +
-    String(text).slice(0, 9000), 5000);
+    'with its speaker label. Output ONLY the labelled transcript.\n\nTRANSCRIPT:\n' + String(text).slice(0, 9000), 5000);
   return out;
 }
 
 exports.handler = async (event = {}) => {
   const dry = !!event.dry;
   const limit = event.limit ? Number(event.limit) : Infinity;
+
+  // --- probe mode: measure reliability of candidate model ids ---
+  if (event.mode === 'probe') {
+    const models = event.models || [MODEL, FALLBACK];
+    const tries = event.tries ? Number(event.tries) : 5;
+    const results = {};
+    for (const m of models) {
+      let ok = 0; const errs = {};
+      for (let i = 0; i < tries; i++) {
+        try { await callModel(m, 'Reply with the single word OK.', 10); ok++; }
+        catch (e) { errs[e && e.name] = (errs[e && e.name] || 0) + 1; }
+      }
+      results[m] = { ok, of: tries, errs };
+    }
+    console.log(JSON.stringify(results));
+    return { mode: 'probe', results };
+  }
+
   const items = await scanAll();
 
+  // --- diarize mode ---
   if (event.mode === 'diarize') {
-    const todo = items.filter(needsDiarize);
-    const samples = [];
-    let done = 0, failed = 0;
+    const force = !!event.force;
+    const todo = items.filter((it) => isTranscript(it) && String(it.text).trim().length >= 40 &&
+      !/spk_\d+\s*:/.test(it.text) && (force || !it.diarizedText));
+    const samples = []; let done = 0, failed = 0;
     for (const it of todo) {
       if (done >= limit) break;
       try {
@@ -106,55 +125,44 @@ exports.handler = async (event = {}) => {
         if (!diarizedText || speakers.length < 1) { failed++; continue; }
         if (!dry) {
           await ddb.send(new UpdateCommand({
-            TableName: process.env.EVENTS_TABLE,
-            Key: { userId: it.userId, ts: Number(it.ts) },
-            UpdateExpression: 'SET #dt = :dt',
-            ExpressionAttributeNames: { '#dt': 'diarizedText' },
-            ExpressionAttributeValues: { ':dt': diarizedText },
+            TableName: process.env.EVENTS_TABLE, Key: { userId: it.userId, ts: Number(it.ts) },
+            UpdateExpression: 'SET #dt = :dt', ExpressionAttributeNames: { '#dt': 'diarizedText' }, ExpressionAttributeValues: { ':dt': diarizedText },
           }));
         }
-        if (samples.length < 4) samples.push({ userId: it.userId, ts: it.ts, speakers, preview: diarizedText.slice(0, 280) });
+        if (samples.length < 4) samples.push({ userId: it.userId, ts: it.ts, speakers });
         done++;
-      } catch (e) {
-        failed++;
-        console.error('diarize failed', it.userId, it.ts, e && e.name, e && e.message);
-      }
+      } catch (e) { failed++; console.error('diarize failed', it.userId, it.ts, e && e.name, e && e.message); }
     }
     const result = { mode: 'diarize', scanned: items.length, needed: todo.length, done, failed, dry, samples };
     console.log(JSON.stringify(result));
     return result;
   }
 
-  // default: tag mode
-  const todo = items.filter(needsTagging);
-  const samples = [];
-  let done = 0, failed = 0;
+  // --- tag mode (summary/topics). force re-tags rows that already have topics. ---
+  const force = !!event.force;
+  const wantModel = event.onlyModel; // re-tag only rows NOT already summarized by this model
+  const todo = items.filter((it) => isTranscript(it) && (force
+    ? !(it.analysis && it.analysis.model === wantModel && wantModel)
+    : !(it.analysis && Array.isArray(it.analysis.topics))));
+  const samples = []; let done = 0, failed = 0;
   for (const it of todo) {
     if (done >= limit) break;
     try {
-      const { summary, topics } = await tag(it.text);
+      const { summary, topics, model } = await tag(it.text);
+      // During an Opus upgrade (onlyModel set), never downgrade a row to the fallback model.
+      if (wantModel && model !== wantModel) { failed++; continue; }
       const words = wordCount(it.text);
       const preview = firstSentence(it.text);
       if (!dry) {
-        const merged = {
-          ...(it.analysis || {}),
-          summary: summary || (it.analysis && it.analysis.summary) || '',
-          topics, words, preview,
-        };
+        const merged = { ...(it.analysis || {}), summary: summary || (it.analysis && it.analysis.summary) || '', topics, words, preview, model };
         await ddb.send(new UpdateCommand({
-          TableName: process.env.EVENTS_TABLE,
-          Key: { userId: it.userId, ts: Number(it.ts) },
-          UpdateExpression: 'SET #a = :a',
-          ExpressionAttributeNames: { '#a': 'analysis' },
-          ExpressionAttributeValues: { ':a': merged },
+          TableName: process.env.EVENTS_TABLE, Key: { userId: it.userId, ts: Number(it.ts) },
+          UpdateExpression: 'SET #a = :a', ExpressionAttributeNames: { '#a': 'analysis' }, ExpressionAttributeValues: { ':a': merged },
         }));
       }
-      if (samples.length < 8) samples.push({ userId: it.userId, ts: it.ts, words, topics, summary });
+      if (samples.length < 8) samples.push({ userId: it.userId, ts: it.ts, model, topics, summary: summary.slice(0, 80) });
       done++;
-    } catch (e) {
-      failed++;
-      console.error('tag failed', it.userId, it.ts, e && e.name, e && e.message);
-    }
+    } catch (e) { failed++; console.error('tag failed', it.userId, it.ts, e && e.name, e && e.message); }
   }
   const result = { mode: 'tag', scanned: items.length, needed: todo.length, done, failed, dry, samples };
   console.log(JSON.stringify(result));
