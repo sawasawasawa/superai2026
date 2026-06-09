@@ -38,7 +38,7 @@ PrepSession {
 }
 ChecklistItem { id, text, status: 'open'|'done'|'skipped', evidence?: string }
 ```
-Storage: `UserProfile` + `PrepSession` in DynamoDB (per-user partition). The "me" profile may also surface as `space_id = me` in the KB for retrieval. Per-user isolation; edit/delete on the profile.
+Storage: `UserProfile` + `PrepSession` in DynamoDB (per-user partition); the Briefer reads the profile directly and injects it into its prompt. (A `space_id = me` KB view is deferred, not needed for the demo.) Per-user isolation; edit/delete on the profile.
 
 ## 3. Endpoints
 
@@ -54,33 +54,37 @@ POST /prep/{id}/resolve-person { candidateId }
 PATCH /prep/{id}/checklist { items[] }       -> checklist[]       // user edits
 
 Live (over the existing API Gateway WebSocket):
-  in:  transcript segments (already streaming)
-  out: { checklistUpdates: [{id,status,evidence}], direction, suggestions: string[1..3], nudge?: {text, reason} }
+  bind: client sends { type:'bind', sessionId } right after connect; backend stores
+        connectionId -> sessionId in the existing connections table, so each Copilot tick
+        loads that PrepSession's briefing + checklist.
+  in:   transcript segments (already streaming)
+  out:  { checklistUpdates:[{id,status,evidence}], direction, directionChanged:boolean,
+          suggestions:string[1..3], nudge?:{text,reason} }      // canonical wire format (matches §4)
 ```
 
 ## 4. The live Copilot algorithm (the heart)
 
-- **Trigger:** on each finalized transcript segment (≈ every 1-2s), debounced.
-- **Context (prompt-cached, stable across the session):** briefing + checklist + intent + "me" profile + dossier highlights. Caching makes each tick cheap and low-latency.
+- **Trigger:** on each finalized transcript segment, debounced **500ms** after the last segment, with a **min tick interval of ~2s** (coalesce rapid segments).
+- **Context split:** the **stable** context, briefing + intent + "me" profile + dossier highlights (`summary` + `talkingPoints`), is **prompt-cached** for cheap, fast ticks. The **checklist** is small and mutable, so it is passed **fresh each tick** (NOT part of the cached prefix); edits via `PATCH /prep/{id}/checklist` therefore take effect on the next tick with no cache busting.
 - **Model:** Claude **Haiku** on Bedrock for the per-tick loop; Sonnet only for the one-time briefing generation.
-- **Output (structured, generateObject):**
-  `{ checkedItems[], direction: string, suggestedQuestions: string[1..3], nudge?: {text, reason} }`
-- **Auto-check:** flip checklist items to `done` (with `evidence` = the quote that satisfied it); user can override/edit.
-- **Direction tracker:** each tick labels where the conversation is heading. On a detected **shift** (or drift from intent / a clear opening), recompute immediately and emit a **highlighted `nudge`**. Steady state = quiet glanceable suggestions; nudges are the timely "speak up."
-- **Latency target:** ~1-3s utterance→panel update. **Cost control:** Haiku + prompt cache + debounce; only emit a nudge when confidence/importance crosses a threshold (avoid nagging).
-- **Push:** results go to the live panel over the existing WebSocket.
+- **Output (canonical wire format, structured generateObject, matches §3):**
+  `{ checklistUpdates:[{id,status,evidence}], direction, directionChanged:boolean, suggestions:string[1..3], nudge?:{text,reason} }`
+- **Auto-check:** items flip to `done` with `evidence` = the quote that satisfied them (sent as `checklistUpdates`); user can override/edit.
+- **Direction tracker:** `direction` (a short heading label) is emitted **every tick** so the UI shows a persistent "now → heading" line. `directionChanged:true` marks a shift; on a shift, drift from intent, or a clear opening, the tick also emits a **`nudge`** (the timely "speak up"). Steady state = quiet glanceable suggestions.
+- **Latency target:** ~1-3s utterance→panel update. **Cost control:** Haiku + prompt cache + debounce; emit a `nudge` only when importance crosses a threshold (default heuristic: at most ~1 nudge / 30s, and only on a direction shift, a clear opening, or a checklist item still open past the conversation midpoint). Avoid nagging.
+- **Push:** results go to the live panel over the existing WebSocket (see the bind step in §3).
 
 ## 5. Disambiguation flow (Scout)
 
 1. LinkedIn URL given → Exa `/contents` on it + a light `/search` for recency → dossier. Done.
 2. Else Exa `/search` (`category: people`/company, `type: fast`) with name + hints.
-   - One strong match → auto-select, build dossier.
+   - One **strong match** (a single high-confidence result, or top-1 with a clear gap over top-2) → auto-select, build dossier.
    - Multiple plausible → return `candidates[]` with distinguishing facts (title, company, location, link) → user picks → `resolve-person` → dossier.
 3. Public professional info only; low confidence → say so rather than guess.
 
 ## 6. UX (live panel)
 
-Recorder UI / phone. Three zones: a "now → heading" line (direction), the auto-checking checklist (editable), and 1-3 live suggested questions. A `nudge` briefly highlights when the conversation turns. Non-intrusive by default.
+Recorder UI / phone. Three zones: a "now → heading" line (driven by `direction`), the auto-checking checklist (editable), and 1-3 live suggested questions. A `nudge` highlights when the conversation turns (on `directionChanged` / when `nudge` is present) and **auto-dismisses after ~8s, or on tap**. Non-intrusive by default.
 
 ## 7. Reuse vs new
 
@@ -92,7 +96,7 @@ Recorder UI / phone. Three zones: a "now → heading" line (direction), the auto
 - Enter name (±LinkedIn) + intent → get a correct dossier (disambiguating when needed) + a briefing + a 3-7 item checklist I can edit.
 - During a live conversation: checklist items auto-check with evidence; suggested questions update; when the topic turns, a timely nudge appears within a few seconds.
 - A per-user "me" profile exists, is editable, and visibly shapes the briefing + suggestions.
-- Flows into the existing follow-up email + KB ingest.
+- On session end, the `PrepSession` (transcript + final checklist) is handed to the existing follow-up agent + KB ingest, the `sessionId` is passed downstream.
 
 ## 9. Open / deferred / risks
 
