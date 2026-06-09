@@ -174,7 +174,7 @@ function parseTick(rawText) {
 
 // --- Retry helper (same pattern as clean-transcript.js / briefer-core.js) ---
 
-async function sendWithRetry(cmd, tries = 5) {
+async function sendWithRetry(cmd, tries = 3) {
   const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException'];
   let lastErr;
   for (let i = 0; i < tries; i++) {

@@ -198,7 +198,7 @@ export class BuayaStack extends cdk.Stack {
       TABLE_NAME: connections.tableName,
       // Same enabled Opus 4.6 the other Bedrock handlers use (Sonnet 4.6 is subscription-blocked).
       MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
-    }, { timeout: cdk.Duration.seconds(30) });
+    }, { timeout: cdk.Duration.seconds(45) });
     copilotFn.addToRolePolicy(bedrockInvoke);
     prepTable.grantReadData(copilotFn);
     connections.grantReadData(copilotFn);
