@@ -3,7 +3,8 @@ const { DynamoDBDocumentClient, UpdateCommand, GetCommand } = require('@aws-sdk/
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 
-// PUT /me  { userId, name, role, company, bio, defaultGoals, links, notes }  -> upserts profile fields; returns updated item.
+// PUT /me  { userId, name, role, company, bio, usageContext, defaultGoals, links, notes }  -> upserts profile fields; returns updated item.
+// usageContext = free-text "how & why I use BUAYA in general" (standing context that personalizes prep, live, and follow-ups).
 exports.handler = async (event) => {
   let body = {};
   try { body = event.body ? JSON.parse(event.body) : {}; } catch {}
@@ -13,7 +14,7 @@ exports.handler = async (event) => {
     return { statusCode: 400, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ error: 'userId required' }) };
   }
 
-  const fields = ['name', 'role', 'company', 'bio', 'defaultGoals', 'links', 'notes'];
+  const fields = ['name', 'role', 'company', 'bio', 'usageContext', 'defaultGoals', 'links', 'notes'];
   const expressionParts = [];
   const attrNames = {};
   const attrValues = {};
