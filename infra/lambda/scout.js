@@ -41,7 +41,7 @@ exports.handler = async (event) => {
   // Support both direct invocation payload and HTTP API body string.
   let parsed = event || {};
   if (typeof parsed.body === 'string') {
-    try { parsed = JSON.parse(parsed.body); } catch {}
+    try { parsed = JSON.parse(parsed.body); } catch (e) { console.warn('scout: body parse failed', e); }
   }
 
   const person = parsed.person || {};

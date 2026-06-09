@@ -50,7 +50,7 @@ async function scoutByLinkedIn(person, exaKey) {
   try {
     contentsResult = await exaPost(EXA_CONTENTS_URL, {
       urls: [person.linkedin],
-      text: true,
+      text: { maxCharacters: 2000 },
       summary: true,
     }, exaKey);
   } catch (e) {
@@ -206,7 +206,7 @@ function extractRole(result) {
 function extractCompany(result) {
   if (!result) return '';
   const text = (result.summary || '') + ' ' + flatHighlights(result).join(' ');
-  const m = text.match(/\bat\s+([A-Z][A-Za-z0-9 &.,-]{1,40})/);
+  const m = text.match(/\bat\s+([A-Z][A-Za-z0-9 &.]+?)(?:\s*[,.()]|\s+(?:in|and|where|from|on)\b|$)/);
   return m ? m[1].trim().replace(/[,.]$/, '') : '';
 }
 

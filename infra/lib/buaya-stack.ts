@@ -84,7 +84,7 @@ export class BuayaStack extends cdk.Stack {
     elevenLabsSecret.grantRead(judgeFn);
 
     // Scout: Exa-powered person discovery + disambiguation (invoked by prep.js, no HTTP route).
-    const scoutFn = makeFn('ScoutFn', 'scout', { EXA_SECRET_ARN: exaSecret.secretArn }, { timeout: cdk.Duration.seconds(30) });
+    const scoutFn = makeFn('ScoutFn', 'scout', { EXA_SECRET_ARN: exaSecret.secretArn });
     exaSecret.grantRead(scoutFn);
 
     // --- Push Lambda: posts the verdict back over the WebSocket (CALLBACK_URL wired after the API exists) ---
