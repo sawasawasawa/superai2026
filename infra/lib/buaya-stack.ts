@@ -174,7 +174,7 @@ export class BuayaStack extends cdk.Stack {
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
       EVENTS_TABLE: eventsTable.tableName,
-      MODEL_ID: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+      MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0',
     });
     cleanFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantWriteData(cleanFn);
@@ -188,6 +188,18 @@ export class BuayaStack extends cdk.Stack {
     const shareFn = makeFn('ShareFn', 'set-share', { EVENTS_TABLE: eventsTable.tableName });
     eventsTable.grantWriteData(shareFn);
     httpApi.addRoutes({ path: '/share', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('ShareInt', shareFn) });
+
+    // One-shot maintenance: backfill analysis.summary for older transcript rows that never went
+    // through the async pass. Invoked manually (aws lambda invoke). Bedrock runs here because the
+    // participant CLI role is denied Bedrock; the Lambda role carries the bedrockInvoke grant.
+    const summarizeBackfillFn = makeFn('SummarizeBackfillFn', 'summarize-backfill', {
+      EVENTS_TABLE: eventsTable.tableName,
+      // Nova Lite: works today. Claude 3.5 Haiku access was still provisioning in this account.
+      MODEL_ID: 'us.amazon.nova-lite-v1:0',
+    }, { timeout: cdk.Duration.minutes(5) });
+    summarizeBackfillFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadWriteData(summarizeBackfillFn);
+    new cdk.CfnOutput(this, 'SummarizeBackfillFnName', { value: summarizeBackfillFn.functionName });
 
     // --- Recordings + async re-transcription/analysis (upgrade the live transcript in place) ---
     // The browser uploads the raw WAV to recordings/{userId}/{sessionTs}.wav. An ObjectCreated
@@ -231,7 +243,7 @@ export class BuayaStack extends cdk.Stack {
       {
         EVENTS_TABLE: eventsTable.tableName,
         RECORDINGS_BUCKET: recordings.bucketName,
-        MODEL_ID: 'us.anthropic.claude-haiku-4-5-20251001-v1:0',
+        MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0',
         EXA_SECRET_ARN: exaSecret.secretArn,
       },
       { timeout: cdk.Duration.minutes(2), memorySize: 512 },
@@ -254,7 +266,19 @@ export class BuayaStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(analyzeFn)],
     });
 
+    // --- Enrichment backfill: tag + classify + (text-inferred) diarize existing transcripts ---
+    // Invoke directly to backfill (pass {"force":true} to re-enrich). Additive only.
+    const enrichFn = makeFn(
+      'EnrichEventsFn',
+      'enrich-events',
+      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-3-5-haiku-20241022-v1:0' },
+      { timeout: cdk.Duration.minutes(5), memorySize: 512 },
+    );
+    enrichFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadWriteData(enrichFn);
+
     // --- Outputs ---
+    new cdk.CfnOutput(this, 'EnrichEventsFnName', { value: enrichFn.functionName, description: 'aws lambda invoke to backfill tags/category/diarization on existing transcripts' });
     new cdk.CfnOutput(this, 'HttpApiUrl', { value: httpApi.url!, description: 'POST /users, POST /events, GET /users/{userId}/events' });
     new cdk.CfnOutput(this, 'UsersTable', { value: usersTable.tableName });
     new cdk.CfnOutput(this, 'EventsTable', { value: eventsTable.tableName });

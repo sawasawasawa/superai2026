@@ -2,6 +2,9 @@ node_modules/
 cdk.out/
 *.js
 !jest.config.js
+# Lambda handlers are hand-written JS source (not compiled tsc output) -> keep them tracked.
+!lambda/
+!lambda/*.js
 *.d.ts
 .cdk.staging/
 *.log

@@ -1,0 +1,188 @@
+const { TranscribeClient, GetTranscriptionJobCommand } = require('@aws-sdk/client-transcribe');
+const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
+const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
+const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
+const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
+
+const tx = new TranscribeClient({});
+const s3 = new S3Client({});
+const sm = new SecretsManagerClient({});
+const br = new BedrockRuntimeClient({});
+const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
+const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-haiku-4-5-20251001-v1:0';
+
+// EventBridge: "Transcribe Job State Change". On COMPLETED we fetch the batch transcript, clean +
+// analyze it (enrichment + courtroom verdict, with an optional Exa people-search), then UPGRADE the
+// original BuayaEvents row IN PLACE: text -> batch transcript, liveText preserved, analysis attached,
+// status -> "analyzed". The live and async transcripts are matched by (userId, sessionTs).
+exports.handler = async (event) => {
+  const detail = (event && event.detail) || {};
+  const jobName = detail.TranscriptionJobName;
+  const status = detail.TranscriptionJobStatus;
+  if (!jobName) { console.warn('no TranscriptionJobName in event'); return; }
+  if (status !== 'COMPLETED') { console.warn('job not completed', jobName, status); return; }
+
+  let job;
+  try {
+    job = (await tx.send(new GetTranscriptionJobCommand({ TranscriptionJobName: jobName }))).TranscriptionJob;
+  } catch (e) {
+    console.error('GetTranscriptionJob failed', e && e.message);
+    return;
+  }
+  const uri = job && job.Transcript && job.Transcript.TranscriptFileUri;
+  if (!uri) { console.warn('no transcript uri for', jobName); return; }
+
+  const { bucket, key } = parseS3Uri(uri); // key: transcripts/{userId}/{sessionTs}.json
+  const km = key.match(/transcripts\/(.+)\/(\d+)\.json$/);
+  if (!km) { console.warn('cannot parse output key', key); return; }
+  const userId = decodeURIComponent(km[1]);
+  const sessionTs = Number(km[2]);
+
+  const obj = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  const data = JSON.parse(await obj.Body.transformToString());
+  const transcript = diarize((data && data.results) || {});
+  if (!transcript || transcript.length < 5) { console.warn('empty batch transcript', userId, sessionTs); return; }
+
+  // 1) Enrichment + clean (one Claude call, strict JSON out).
+  const enrich = parseJsonLoose(await converse(
+    'You are processing a speech-to-text transcript from a LOUD conference (cross-talk, ASR ' +
+    'artifacts, filler words). Return ONLY minified JSON with keys: clean (a faithful de-noised ' +
+    'transcript that PRESERVES any "spk_N:" speaker labels; do NOT summarize), summary (<=2 ' +
+    'sentences), claims (array of checkable factual claims), people (array of distinct person ' +
+    'names mentioned). Transcript:\n\n' + transcript, 2500)) || {};
+  const cleanText = (enrich.clean && String(enrich.clean).trim()) || transcript;
+
+  // 2) Optional Exa people-search on the first named person (best-effort; secret may be empty).
+  let exaKey = '';
+  try { exaKey = await readSecret(process.env.EXA_SECRET_ARN); } catch {}
+  const firstPerson = Array.isArray(enrich.people) ? enrich.people[0] : null;
+  const exaContext = firstPerson && exaKey ? await exaPeopleSearch(firstPerson, exaKey) : null;
+
+  // 3) Courtroom verdict (one Claude call).
+  const verdict = parseJsonLoose(await converse(
+    'You are BUAYA, a satirical courtroom judge. Given a cleaned transcript' +
+    (exaContext ? ' and web context about a person mentioned' : '') +
+    ', decide whether there is a checkable claim or contradiction worth prosecuting. Return ONLY ' +
+    'minified JSON: openCase (bool), evidence (array of short strings), verdict ("GUILTY"|"NO_CASE"), ' +
+    'confidence (0..1), gotchaLine (a short in-character one-liner; "" if NO_CASE).\n\nTRANSCRIPT:\n' +
+    cleanText + (exaContext ? '\n\nWEB CONTEXT:\n' + JSON.stringify(exaContext).slice(0, 2500) : ''),
+    1200)) || { openCase: false, verdict: 'NO_CASE', confidence: 0, evidence: [], gotchaLine: '' };
+
+  // 4) Upgrade the original row in place; preserve the live transcript.
+  let existing = {};
+  try {
+    existing = (await ddb.send(new GetCommand({ TableName: process.env.EVENTS_TABLE, Key: { userId, ts: sessionTs } }))).Item || {};
+  } catch {}
+  const liveText = existing.liveText || existing.text || '';
+  const item = {
+    ...existing,
+    userId,
+    ts: sessionTs,
+    type: existing.type || 'transcript',
+    shared: existing.shared !== false,
+    liveText,
+    text: cleanText,
+    source: 'batch',
+    status: 'analyzed',
+    audioKey: `recordings/${userId}/${sessionTs}.wav`,
+    analysis: {
+      summary: enrich.summary || '',
+      claims: Array.isArray(enrich.claims) ? enrich.claims : [],
+      people: Array.isArray(enrich.people) ? enrich.people : [],
+      exa: exaContext || undefined,
+      verdict,
+    },
+    analyzedAt: Date.now(),
+  };
+  await ddb.send(new PutCommand({ TableName: process.env.EVENTS_TABLE, Item: item }));
+  console.log('upgraded row', userId, sessionTs, 'verdict', verdict && verdict.verdict);
+  return { ok: true };
+};
+
+// --- helpers ---
+async function converse(prompt, maxTokens) {
+  const r = await br.send(new ConverseCommand({
+    modelId: MODEL,
+    messages: [{ role: 'user', content: [{ text: prompt }] }],
+    inferenceConfig: { maxTokens: maxTokens || 1500, temperature: 0.2 },
+  }));
+  return (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+}
+
+function parseJsonLoose(s) {
+  if (!s) return null;
+  try { return JSON.parse(s); } catch {}
+  const a = s.indexOf('{');
+  const b = s.lastIndexOf('}');
+  if (a >= 0 && b > a) { try { return JSON.parse(s.slice(a, b + 1)); } catch {} }
+  return null;
+}
+
+async function readSecret(arn) {
+  if (!arn) return '';
+  const r = await sm.send(new GetSecretValueCommand({ SecretId: arn }));
+  return (r.SecretString || '').trim();
+}
+
+async function exaPeopleSearch(name, apiKey) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), 8000);
+  try {
+    const r = await fetch('https://api.exa.ai/search', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-api-key': apiKey },
+      body: JSON.stringify({ query: name, category: 'people', numResults: 3, contents: { text: { maxCharacters: 500 } } }),
+      signal: ctrl.signal,
+    });
+    if (!r.ok) { console.warn('exa http', r.status); return null; }
+    const j = await r.json();
+    return (j.results || []).map((x) => ({ title: x.title, url: x.url, text: (x.text || '').slice(0, 500) }));
+  } catch (e) {
+    console.warn('exa failed', e && e.message);
+    return null;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+// Build a speaker-attributed transcript ("spk_0: ...") from Transcribe output; falls back to the
+// flat transcript when speaker labels are absent.
+function diarize(results) {
+  const items = results.items || [];
+  const segs = (results.speaker_labels && results.speaker_labels.segments) || [];
+  const flat = (results.transcripts && results.transcripts[0] && results.transcripts[0].transcript) || '';
+  if (!segs.length) return flat;
+  const spk = {};
+  for (const s of segs) for (const it of (s.items || [])) spk[it.start_time] = s.speaker_label;
+  let out = '';
+  let cur = null;
+  for (const it of items) {
+    const content = it.alternatives && it.alternatives[0] && it.alternatives[0].content;
+    if (!content) continue;
+    if (it.type === 'punctuation') { out += content; continue; }
+    const who = spk[it.start_time];
+    if (who && who !== cur) { out += (out ? '\n' : '') + who + ': '; cur = who; }
+    else { out += ' '; }
+    out += content;
+  }
+  return out.trim() || flat;
+}
+
+function parseS3Uri(uri) {
+  if (uri.startsWith('s3://')) {
+    const rest = uri.slice(5);
+    const i = rest.indexOf('/');
+    return { bucket: rest.slice(0, i), key: rest.slice(i + 1) };
+  }
+  const u = new URL(uri);
+  const host = u.hostname;
+  // Path-style (Transcribe with OutputBucketName): https://s3.<region>.amazonaws.com/<bucket>/<key>
+  if (/^s3[.-]/.test(host)) {
+    const p = u.pathname.replace(/^\//, '');
+    const i = p.indexOf('/');
+    return { bucket: p.slice(0, i), key: decodeURIComponent(p.slice(i + 1)) };
+  }
+  // Virtual-hosted: https://<bucket>.s3.<region>.amazonaws.com/<key>
+  return { bucket: host.split('.')[0], key: decodeURIComponent(u.pathname.replace(/^\//, '')) };
+}
