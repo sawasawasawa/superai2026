@@ -1,3 +1,18 @@
+# CAD virtualenv (222MB — recreate locally, see buaya_case/README.md)
+.venv-cad/
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+
+# macOS
+.DS_Store
+
+# Claude Code machine-local settings
+.claude/settings.local.json
+
+# --- merged from project import ---
 # deps & build caches
 node_modules/
 .store/
@@ -18,5 +33,4 @@ web/public/config.js
 **/secrets.json
 
 # os / editor noise
-.DS_Store
 *.log
