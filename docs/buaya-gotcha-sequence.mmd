@@ -1,0 +1,35 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','primaryColor':'#F5E6D3','primaryBorderColor':'#2D2D2D','actorBkg':'#4A148C','actorTextColor':'#ffffff','actorBorder':'#2A0A52'}}}%%
+sequenceDiagram
+  autonumber
+  participant U as You (iPhone app)
+  participant T as Transcribe (AWS)
+  participant M as Memory Blackboard (AWS)
+  participant W as Watcher
+  participant P as Prosecutor
+  participant E as Exa
+  participant J as Judge / Voice
+  participant B as Bailiff (optional)
+  participant S as Stripe (optional)
+  participant Wall as Daily Buaya Wall (Vercel)
+
+  U->>T: "I was at the gym this morning"
+  T->>M: write transcript event
+  W->>M: scan stream + recall context
+  Note over W: autonomy: decides this is a checkable claim -> open case
+  W->>P: case = gym claim
+  P->>M: recall: calendar said "cafe, 9am" (contradiction)
+  P->>E: cross-check claim vs live world
+  E-->>P: evidence returned
+  P->>J: evidence + confidence 0.86
+  alt verdict arrives in time
+    J->>Wall: post the bust + QR (viral loop)
+    J-->>U: voice persona: "third time this week you lied about the gym"
+    opt optional: sentencing + lie-tax
+      J->>B: GUILTY -> sentencing
+      Note over B: warn vs fine vs waive
+      B->>S: charge lie-tax (or warn)
+    end
+  else verdict is late
+    Note over J,B: FAILS OPEN - drop the case, never fire a stale accusation
+  end
+  Wall-->>J: human-in-the-loop: you dispute -> case re-opens

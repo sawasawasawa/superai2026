@@ -1,0 +1,56 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'15px','lineColor':'#2D2D2D'}}}%%
+flowchart LR
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef exa fill:#1F6FEB,stroke:#0B3D91,color:#ffffff,stroke-width:2px;
+  classDef vercel fill:#111111,stroke:#000000,color:#ffffff,stroke-width:2px;
+  classDef agent fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:3px;
+  classDef build fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:3px;
+  classDef product fill:#7E3FC0,stroke:#2A0A52,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef agentopt fill:#7E3FC0,stroke:#2A0A52,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef stripeopt fill:#635BFF,stroke:#3D34D6,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef neutral fill:#FFFFFF,stroke:#2D2D2D,color:#2D2D2D,stroke-width:1.5px;
+
+  subgraph EDGE["1 . EDGE CAPTURE"]
+    IOS["iPhone app (native) - works in the demo<br/>records everything + plays the voice persona"]:::build
+    PEND["Pendant - designed this weekend<br/>industrial design + concept (Product track)"]:::product
+    PWA["Browser / PWA - quick demo alt"]:::neutral
+  end
+  subgraph INGEST["2 . INGEST + ASR (AWS)"]
+    TRANS["Amazon Transcribe Streaming<br/>partial transcripts + diarization"]:::aws
+  end
+  subgraph MEM["3 . SHARED MEMORY BLACKBOARD (AWS)"]
+    ACM["Bedrock AgentCore Memory<br/>short-term events + long-term facts"]:::aws
+    S3V["S3 Vectors + Titan embeddings<br/>semantic recall of your day"]:::aws
+  end
+  subgraph COURT["4 . THE COURTROOM - 3 agents, Bedrock + Claude"]
+    WATCH["WATCHER<br/>forever loop: what is worth prosecuting?"]:::agent
+    PROS["PROSECUTOR<br/>gather evidence + confidence"]:::agent
+    JUDGE["JUDGE = the voice persona<br/>verdict + the gotcha line"]:::agent
+    BAIL["BAILIFF (optional)<br/>sentencing: warn vs fine, waive"]:::agentopt
+    EXA["Exa web fact-check<br/>verify claim vs live world"]:::exa
+  end
+  subgraph OUT["5 . OUTPUT"]
+    VOICE["Voice persona - mascot TBD<br/>ElevenLabs / Nova Sonic"]:::neutral
+    PUSH["API Gateway WebSocket<br/>realtime push"]:::aws
+    CHARGE["Stripe lie-tax (optional)<br/>penalty charge"]:::stripeopt
+  end
+  subgraph FE["6 . FRONTEND (Vercel)"]
+    WALL["Daily BUAYA wall + QR<br/>dispute / appeal UI"]:::vercel
+  end
+
+  IOS --> TRANS --> ACM
+  TRANS --> S3V
+  PWA -.->|demo alt| TRANS
+  PEND -.->|future device| IOS
+  ACM <--> WATCH
+  S3V <--> WATCH
+  WATCH -->|open case| PROS
+  PROS <--> S3V
+  PROS --> EXA --> PROS
+  PROS -->|evidence| JUDGE
+  JUDGE -->|verdict| PUSH
+  JUDGE -.->|optional sentencing| BAIL
+  BAIL -.-> CHARGE
+  JUDGE --> VOICE --> IOS
+  PUSH --> WALL
+  WALL -->|human-in-the-loop: dispute| JUDGE

@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>BUAYA - Architecture, Tracks & Sponsor Map</title>
+<style>
+  :root{
+    --aws:#FF9900; --exa:#1F6FEB; --stripe:#635BFF; --vercel:#111111;
+    --agent:#4A148C; --build:#00796B; --ink:#2D2D2D; --paper:#F5E6D3;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+       line-height:1.5;padding:32px 28px 64px}
+  .wrap{max-width:1180px;margin:0 auto}
+  h1{font-size:30px;margin:0 0 2px;letter-spacing:.5px}
+  .sub{font-style:italic;color:#5b4a36;margin:0 0 22px;font-size:16px}
+  h2{font-size:20px;margin:34px 0 10px;border-bottom:2px solid var(--ink);padding-bottom:6px}
+  h3{font-size:15px;margin:16px 0 6px;text-transform:uppercase;letter-spacing:.6px}
+  .card{background:#fff;border:1.5px solid var(--ink);border-radius:10px;padding:14px 14px 6px;
+        box-shadow:3px 3px 0 rgba(45,45,45,.15);overflow-x:auto}
+  .mermaid{display:flex;justify-content:center}
+  .legend{display:flex;flex-wrap:wrap;gap:10px;margin:14px 0 4px}
+  .chip{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;
+        padding:5px 11px;border-radius:999px;border:1.5px solid var(--ink);background:#fff}
+  .dot{width:13px;height:13px;border-radius:3px;display:inline-block}
+  table{border-collapse:collapse;width:100%;background:#fff;border:1.5px solid var(--ink);
+        border-radius:8px;overflow:hidden;font-size:14px;margin-top:6px}
+  th,td{border:1px solid #cdbfa8;padding:9px 11px;text-align:left;vertical-align:top}
+  th{color:#fff;font-weight:700}
+  .t-infra th{background:var(--aws);color:#232F3E}
+  .t-app th{background:var(--build)}
+  .t-product th{background:var(--agent)}
+  th.k{width:150px}
+  td b{color:var(--agent)}
+  .who{font-weight:700;white-space:nowrap}
+  .btns{margin:8px 0 2px}
+  button{font:inherit;font-size:13px;font-weight:600;cursor:pointer;border:1.5px solid var(--ink);
+         background:#fff;border-radius:7px;padding:6px 12px;margin-right:8px}
+  button:hover{background:var(--ink);color:#fff}
+  .note{font-size:13px;color:#5b4a36;margin:8px 0 0}
+  code{background:#efe3cf;padding:1px 5px;border-radius:4px;font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>BUAYA &mdash; Architecture, Tracks & Sponsor Map</h1>
+  <p class="sub">A courtroom of autonomous agents that catches contradictions &mdash; in your own words (Personal mode) or across your team's (Team mode). Build anything, but make it agentic.</p>
+  <p class="note" style="margin:0 0 18px"><b>Note:</b> "BUAYA" is just our working codename. The voice persona / mascot (originally a Singlish crocodile) is a <b>placeholder, not finalized</b> &mdash; pick any character you like. The architecture does not depend on it.</p>
+
+  <h2>1. Infrastructure & data flow</h2>
+  <div class="legend">
+    <span class="chip"><span class="dot" style="background:var(--agent)"></span>Agents (the score)</span>
+    <span class="chip"><span class="dot" style="background:var(--aws)"></span>AWS &mdash; title sponsor / spine</span>
+    <span class="chip"><span class="dot" style="background:var(--exa)"></span>Exa &mdash; fact-check</span>
+    <span class="chip"><span class="dot" style="background:var(--vercel)"></span>Vercel &mdash; wall</span>
+    <span class="chip"><span class="dot" style="background:var(--build)"></span>build now (iPhone app)</span>
+    <span class="chip"><span class="dot" style="background:#7E3FC0;border:1px dashed #2A0A52"></span>optional (Bailiff / lie-tax / pendant)</span>
+  </div>
+  <div class="btns">
+    <button onclick="dl('arch','svg')">Download SVG</button>
+    <button onclick="dl('arch','png')">Download PNG</button>
+  </div>
+  <div class="card"><pre class="mermaid" id="arch">
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'15px','lineColor':'#2D2D2D'}}}%%
+flowchart LR
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef exa fill:#1F6FEB,stroke:#0B3D91,color:#ffffff,stroke-width:2px;
+  classDef vercel fill:#111111,stroke:#000000,color:#ffffff,stroke-width:2px;
+  classDef agent fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:3px;
+  classDef build fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:3px;
+  classDef agentopt fill:#7E3FC0,stroke:#2A0A52,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef stripeopt fill:#635BFF,stroke:#3D34D6,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef product fill:#7E3FC0,stroke:#2A0A52,color:#ffffff,stroke-width:2px,stroke-dasharray:6 4;
+  classDef neutral fill:#FFFFFF,stroke:#2D2D2D,color:#2D2D2D,stroke-width:1.5px;
+
+  subgraph EDGE["1 . EDGE CAPTURE"]
+    IOS["iPhone app (native) - works in the demo<br/>records everything + plays the voice persona"]:::build
+    PEND["Pendant - designed this weekend<br/>industrial design + concept (Product track)"]:::product
+    PWA["Browser / PWA - quick demo alt"]:::neutral
+  end
+  subgraph INGEST["2 . INGEST + ASR (AWS)"]
+    TRANS["Amazon Transcribe Streaming<br/>partial transcripts + diarization"]:::aws
+  end
+  subgraph MEM["3 . SHARED MEMORY BLACKBOARD (AWS)"]
+    ACM["Bedrock AgentCore Memory<br/>short-term events + long-term facts"]:::aws
+    S3V["S3 Vectors + Titan embeddings<br/>semantic recall of your day"]:::aws
+  end
+  subgraph COURT["4 . THE COURTROOM - 3 agents, Bedrock + Claude"]
+    WATCH["WATCHER<br/>forever loop: what is worth prosecuting?"]:::agent
+    PROS["PROSECUTOR<br/>gather evidence + confidence"]:::agent
+    JUDGE["JUDGE = the voice persona<br/>verdict + the gotcha line"]:::agent
+    BAIL["BAILIFF (optional)<br/>sentencing: warn vs fine, waive"]:::agentopt
+    EXA["Exa web fact-check<br/>verify claim vs live world"]:::exa
+  end
+  subgraph OUT["5 . OUTPUT"]
+    VOICE["Voice persona - mascot TBD<br/>ElevenLabs / Nova Sonic"]:::neutral
+    PUSH["API Gateway WebSocket<br/>realtime push"]:::aws
+    CHARGE["Stripe lie-tax (optional)<br/>penalty charge"]:::stripeopt
+  end
+  subgraph FE["6 . FRONTEND (Vercel)"]
+    WALL["Daily BUAYA wall + QR<br/>dispute / appeal UI"]:::vercel
+  end
+
+  IOS --> TRANS --> ACM
+  TRANS --> S3V
+  PWA -.->|demo alt| TRANS
+  PEND -.->|future device| IOS
+  ACM <--> WATCH
+  S3V <--> WATCH
+  WATCH -->|open case| PROS
+  PROS <--> S3V
+  PROS --> EXA --> PROS
+  PROS -->|evidence| JUDGE
+  JUDGE -->|verdict| PUSH
+  JUDGE -.->|optional sentencing| BAIL
+  BAIL -.-> CHARGE
+  JUDGE --> VOICE --> IOS
+  PUSH --> WALL
+  WALL -->|human-in-the-loop: dispute| JUDGE
+  </pre></div>
+
+  <h2>1b. Modes &mdash; Personal + Team (shared space)</h2>
+  <p class="note" style="margin:0 0 8px">Two equal modes on one engine. <b>Personal:</b> a claim is checked against your <i>own</i> past claims. <b>Team:</b> claims are pooled in a shared <code>space</code> and checked <i>across people</i>, catching when the group's stories don't line up. Tone is <b>accountability</b> (flag a disagreement + show the record), not "you liar." The only architectural change vs solo is one scope key (<code>space_id</code>) + attribution; the courtroom is identical.</p>
+  <div class="btns">
+    <button onclick="dl('modes','svg')">Download SVG</button>
+    <button onclick="dl('modes','png')">Download PNG</button>
+  </div>
+  <div class="card"><pre class="mermaid" id="modes">
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','lineColor':'#2D2D2D'}}}%%
+flowchart TB
+  classDef person fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:2px;
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef agent fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:3px;
+  classDef wall fill:#111111,stroke:#000000,color:#ffffff,stroke-width:2px;
+  classDef mode fill:#FFFFFF,stroke:#2D2D2D,color:#2D2D2D,stroke-width:1.5px,stroke-dasharray:5 3;
+
+  subgraph MEMBERS["Each member runs their own app . attribution is free, no diarization"]
+    M1["Mateusz app<br/>tags {space_id, speaker=mateusz}"]:::person
+    M2["Kuan app<br/>tags {space_id, speaker=kuan}"]:::person
+    M3["Megan app<br/>tags {space_id, speaker=megan}"]:::person
+  end
+
+  KB["Common knowledge base (AWS)<br/>claims keyed by (space_id, subject, predicate, speaker, time)<br/>partitioned + filtered by space_id"]:::aws
+
+  subgraph COURT["Same courtroom, scoped by mode"]
+    W["WATCHER<br/>scans the space stream"]:::agent
+    P["PROSECUTOR<br/>gather conflicting claims + Exa"]:::agent
+    J["JUDGE . accountability tone<br/>self-contradiction OR interpersonal disagreement<br/>flags + evidence, does not 'accuse'"]:::agent
+  end
+
+  PMODE["PERSONAL mode<br/>compare a claim to your OWN past claims"]:::mode
+  TMODE["TEAM mode<br/>compare ACROSS all speakers in the space"]:::mode
+  WALL["Shared team wall + per-member personal view<br/>dispute / confirm = human-in-the-loop"]:::wall
+
+  M1 --> KB
+  M2 --> KB
+  M3 --> KB
+  KB <--> W
+  W --> P --> J
+  P -.-> KB
+  PMODE -.->|scope = self| W
+  TMODE -.->|scope = space| W
+  J --> WALL
+  WALL -.->|dispute / confirm| J
+  </pre></div>
+
+  <table>
+    <tr><th class="k">Topic</th><th>Detail</th></tr>
+    <tr><td><b>Data-model delta</b></td><td>One new scope key. Claim record = <code>{ space_id, speaker_id, subject, predicate, object, time, confidence, status }</code>. Personal query: same speaker. Team query: same <code>space_id</code>, any speaker, aligned (subject, predicate), conflicting object/time.</td></tr>
+    <tr><td><b>Attribution unlock</b></td><td>Each member captures on their own app, so every utterance is tagged with who said it at the source. No room-mic diarization, no voice enrollment. This is what makes Team mode cheap.</td></tr>
+    <tr><td><b>New hard problems</b></td><td><b>Cross-person entity resolution</b> (A's "deadline" = B's "due date") is the hard one, scope the demo to a narrow domain. <b>Consent/permissions</b>: an explicit opt-in space, framed as a feature. <b>Whose truth wins</b>: the Judge weighs confidence/recency/authority + Exa, or just flags the disagreement for humans.</td></tr>
+    <tr><td><b>36h cut</b></td><td>Add <code>space_id</code> to the claim store + memory partitions; per-person capture for attribution; same courtroom; demo with the team's own phones in one consented space, narrow domain. No org RBAC, no diarization.</td></tr>
+  </table>
+
+  <h2>2. Three tracks &mdash; who works on what</h2>
+  <div class="legend">
+    <span class="chip"><span class="dot" style="background:var(--aws)"></span>Infra &mdash; Mateusz</span>
+    <span class="chip"><span class="dot" style="background:var(--build)"></span>App &mdash; Kuan</span>
+    <span class="chip"><span class="dot" style="background:var(--agent)"></span>Product &mdash; Megan + Stephane</span>
+  </div>
+  <div class="btns">
+    <button onclick="dl('tracks','svg')">Download SVG</button>
+    <button onclick="dl('tracks','png')">Download PNG</button>
+  </div>
+  <div class="card"><pre class="mermaid" id="tracks">
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','lineColor':'#2D2D2D'}}}%%
+flowchart LR
+  classDef infra fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef app fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:2px;
+  classDef product fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:2px;
+  classDef ext fill:#1F6FEB,stroke:#0B3D91,color:#ffffff,stroke-width:2px;
+  classDef infraopt fill:#FFB84D,stroke:#232F3E,color:#232F3E,stroke-width:2px,stroke-dasharray:6 4;
+
+  subgraph APP["APP TRACK . Kuan (client)"]
+    A1["iPhone capture app (native)<br/>records + streams audio, plays the voice persona"]:::app
+    A2["Vercel wall + dispute/appeal UI<br/>live bust feed + QR"]:::app
+  end
+  subgraph INFRA["INFRA TRACK . Mateusz (backend) = the score"]
+    I1["Transcribe Streaming"]:::infra
+    I2["Memory blackboard<br/>AgentCore Memory + S3 Vectors"]:::infra
+    I3["3 agents on Bedrock<br/>Watcher / Prosecutor / Judge"]:::infra
+    I4["Exa fact-check tool"]:::ext
+    I5["API Gateway WebSocket push"]:::infra
+    I6["Bailiff + Stripe lie-tax (optional)<br/>sentencing + charge"]:::infraopt
+  end
+  subgraph PRODUCT["PRODUCT TRACK . Megan + Stephane"]
+    P1["Pendant industrial design<br/>form factor + concept + render"]:::product
+    P2["Demo recording in .keynote<br/>orchestration firing -> gotcha -> wall"]:::product
+    P3["Agentic Architecture Disclosure<br/>+ pitch / narrative"]:::product
+  end
+
+  A1 -->|audio| I1 --> I2 --> I3
+  I3 --> I4 --> I3
+  I3 -.->|optional| I6
+  I3 -->|verdict| I5 --> A2
+  I3 -->|voice persona| A1
+  A2 -->|dispute| I3
+  P1 -.->|future device feeds| A1
+  P2 -.->|packages| A2
+  P3 -.->|explains| I3
+  </pre></div>
+
+  <p class="note" style="margin:14px 0 4px"><b>Work order:</b> Product answers the open questions first (their calls set the target), then Kuan (App) builds the client to hit it, then Infra (backend) builds the agents behind it. The diagram above is a dataflow, so its left-to-right order is not the work order. Questions to settle are in each table below.</p>
+
+  <h3>1. Product track &mdash; Megan + Stephane (answer these first)</h3>
+  <table class="t-product">
+    <tr><th class="k">Field</th><th>Detail</th></tr>
+    <tr><td><b>Mission</b></td><td>The concept, the character, and the story that wins the room. Your answers below are the brief that App + Infra build against.</td></tr>
+    <tr><td><b>Decide first<br/>(open questions)</b></td><td>
+      1. Who/what is the <b>character / voice persona</b>? The crocodile is only a placeholder, pick a name, voice, and attitude.<br/>
+      2. What is the <b>one demo moment</b> we land on, the single gotcha the room will remember?<br/>
+      3. What is the <b>product name</b>? (BUAYA is just a codename.)<br/>
+      4. Which <b>two lies</b> do we script: one self-contradiction (caught by memory) + one world-falsifiable (caught by Exa)? Write the exact lines.<br/>
+      5. What is the <b>3-minute narrative arc</b> (problem &rarr; the agents reason &rarr; the gotcha &rarr; the wall)?<br/>
+      6. What is the <b>tone</b>: funny/edgy snitch, or sincere "memory coach" with a playful enforcer? This colours everything.<br/>
+      7. What does the <b>pendant</b> look like and who wears it / why a wearable?<br/>
+      8. How do we frame the <b>consent / creepy</b> angle so judges read it as clever, not dystopian?
+    </td></tr>
+    <tr><td><b>Challenges</b></td><td>Judging is agentic depth, not the gag, so the recording must <i>show the agents reasoning</i> before the punchline. Live demos are banned (embed a screen recording). Slides must be .ppt/.keynote and lock at the deadline. ~36h, and the room is 10,000 people.</td></tr>
+    <tr><td><b>Owns</b></td><td>Pendant industrial design (form factor, materials, render/mockup + optional prop); the .keynote demo recording (orchestration &rarr; gotcha &rarr; wall); the Agentic Architecture Disclosure (dims 1-6) + the pitch.</td></tr>
+    <tr><td><b>Done by submit</b></td><td>.ppt or .keynote with an embedded screen recording + a pendant render; disclosure written; pitch rehearsed. Slides lock at the deadline.</td></tr>
+    <tr><td><b>Demo role</b></td><td>What 10,000 people see. Lead with the orchestration, land on the persona + the wall.</td></tr>
+    <tr><td><b>Pendant scope</b></td><td><i>Realistic 36h:</i> design + concept + render + (optional) non-functional prop. Working firmware is a stretch only, the iPhone app is the capture that actually runs the demo.</td></tr>
+  </table>
+
+  <h3>2. App track &mdash; Kuan (client) (build to Product's answers)</h3>
+  <table class="t-app">
+    <tr><th class="k">Field</th><th>Detail</th></tr>
+    <tr><td><b>Mission</b></td><td>Capture in, verdict out, on real devices.</td></tr>
+    <tr><td><b>Owns</b></td><td>Native iPhone capture app (records everything, background audio, streams to the backend WebSocket, plays the voice persona); the Vercel wall (live bust feed, QR); the dispute/appeal UI (the human-in-the-loop).</td></tr>
+    <tr><td><b>Open questions</b></td><td>Native Swift vs a thin wrapper? How is audio chunked + streamed (format + interval)? Agree the <b>WebSocket contract</b> with Infra early. What does the wall look like once Product picks the brand + persona?</td></tr>
+    <tr><td><b>Done by submit</b></td><td>iPhone app streaming audio to the backend and playing the returned voice; Vercel wall rendering a live bust from the push channel; dispute button that re-opens a case. Deployed on Vercel.</td></tr>
+    <tr><td><b>Demo role</b></td><td>The visible product surface in the recording. Native iOS (Swift) is required for reliable background recording; a browser PWA only records in the foreground.</td></tr>
+  </table>
+
+  <h3>3. Infra track &mdash; Mateusz (backend) (build the agents behind it)</h3>
+  <table class="t-infra">
+    <tr><th class="k">Field</th><th>Detail</th></tr>
+    <tr><td><b>Mission</b></td><td>The AWS spine + the 3 agents that do the real work. This track <i>is</i> the agentic depth that gets judged.</td></tr>
+    <tr><td><b>Owns</b></td><td>Transcribe streaming ingest, the shared Memory blackboard (AgentCore Memory + S3 Vectors), Watcher / Prosecutor / Judge on Bedrock (Claude), the Exa fact-check tool, API Gateway WebSocket push. Optional: the Bailiff + Stripe lie-tax.</td></tr>
+    <tr><td><b>Open questions</b></td><td>How does the Watcher decide "worth prosecuting" (the autonomy story)? Confidence threshold before an accusation? <b>WebSocket contract</b> with App? Which Claude tier per agent (Haiku gate + Sonnet judge)?</td></tr>
+    <tr><td><b>Done by submit</b></td><td>Deployed pipeline on AWS: audio &rarr; transcript &rarr; Watcher opens a case &rarr; Prosecutor pulls memory + Exa &rarr; Judge emits a verdict pushed to the client. Inspectable orchestration.</td></tr>
+    <tr><td><b>Demo role</b></td><td>The orchestration must be <i>visible</i> (blackboard lighting up, agents firing, the Exa call). That visibility is the score.</td></tr>
+  </table>
+
+  <h2>3. One gotcha, end to end (the orchestration firing)</h2>
+  <div class="btns">
+    <button onclick="dl('seq','svg')">Download SVG</button>
+    <button onclick="dl('seq','png')">Download PNG</button>
+  </div>
+  <div class="card"><pre class="mermaid" id="seq">
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','actorBkg':'#4A148C','actorTextColor':'#ffffff','actorBorder':'#2A0A52','noteBkgColor':'#F5E6D3','noteBorderColor':'#2D2D2D'}}}%%
+sequenceDiagram
+  autonumber
+  participant U as You (iPhone app)
+  participant T as Transcribe (AWS)
+  participant M as Memory (AWS)
+  participant W as Watcher
+  participant P as Prosecutor
+  participant E as Exa
+  participant J as Judge / Voice
+  participant B as Bailiff (optional)
+  participant S as Stripe (optional)
+  participant Wall as Wall (Vercel)
+
+  U->>T: "I was at the gym this morning"
+  T->>M: write transcript event
+  W->>M: scan stream + recall context
+  Note over W: autonomy: checkable claim -> open case
+  W->>P: case = gym claim
+  P->>M: recall: calendar said "cafe, 9am" (contradiction)
+  P->>E: cross-check claim vs live world
+  E-->>P: evidence returned
+  P->>J: evidence + confidence 0.86
+  alt verdict arrives in time
+    J->>Wall: post the bust + QR
+    J-->>U: voice persona: "third time this week you lied about the gym"
+    opt optional: sentencing + lie-tax
+      J->>B: GUILTY -> sentencing
+      Note over B: warn vs fine vs waive
+      B->>S: charge lie-tax (or warn)
+    end
+  else verdict is late
+    Note over J: FAILS OPEN - drop it, never fire stale
+  end
+  Wall-->>J: human disputes -> case re-opens
+  </pre></div>
+
+  <h2>4. Sponsor map (prizes stack)</h2>
+  <table>
+    <tr><th>Sponsor</th><th>Powers</th><th>Prize angle</th></tr>
+    <tr><td class="who" style="color:#995c00">AWS (title)</td><td>The whole spine: Transcribe, Bedrock + Claude, AgentCore Memory, S3 Vectors, API Gateway. Deployed app required for Top 5.</td><td><b>Top 5</b> ($25k AWS credits each) + deepest agentic build</td></tr>
+    <tr><td class="who" style="color:#1F6FEB">Exa</td><td>Prosecutor's tool to verify world-falsifiable claims against the live web. Load-bearing, not a bolt-on.</td><td><b>Best use of Exa</b> (agent intelligence / real-time data)</td></tr>
+    <tr><td class="who">Vercel</td><td>The Daily Buaya wall + dispute UI + realtime client. Deployed frontend required for Top 5.</td><td>Top 5 requirement ($1.5k v0 credits)</td></tr>
+    <tr><td class="who" style="color:#8e88ff">Stripe</td><td><i>Optional.</i> If you build the Bailiff's lie-tax: a real charge + webhook on conviction. Novel monetization + viral loop.</td><td><b>Best use of Stripe</b> &mdash; only if you ship the optional integration</td></tr>
+    <tr><td class="who" style="color:#777">Razer</td><td>Hardware partner. The pendant is now a <b>Product-track design deliverable</b> (render/concept), not functional hardware required this weekend.</td><td>Gift bags to Top 5, no prize track</td></tr>
+  </table>
+
+  <p class="note">Judging is <b>agentic depth</b>, not the gag. The recorded demo must show the agents reasoning, the Exa call, and the dispute/appeal loop <i>before</i> the punchline. The persona is the wrapper; the courtroom is the grade. &nbsp; Submit by <code>11:59pm 10 June</code>: public GitHub repo + live URL + .ppt/.keynote with embedded recording.</p>
+</div>
+
+<script type="module">
+  import mermaid from "https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs";
+  mermaid.initialize({ startOnLoad:true, securityLevel:'loose' });
+  window.dl = (id, fmt) => {
+    const svg = document.querySelector('#'+id+' svg');
+    if(!svg){ alert('Diagram not rendered yet, wait a second.'); return; }
+    const xml = new XMLSerializer().serializeToString(svg);
+    if(fmt==='svg'){
+      const blob = new Blob([xml], {type:'image/svg+xml'});
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = 'buaya-'+id+'.svg'; a.click();
+      return;
+    }
+    const vb = svg.viewBox.baseVal;
+    const w = (vb && vb.width) || svg.clientWidth || 1600;
+    const h = (vb && vb.height) || svg.clientHeight || 900;
+    const scale = 2.5;
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement('canvas');
+      c.width = w*scale; c.height = h*scale;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#F5E6D3'; ctx.fillRect(0,0,c.width,c.height);
+      ctx.drawImage(img,0,0,c.width,c.height);
+      const a = document.createElement('a');
+      a.href = c.toDataURL('image/png'); a.download = 'buaya-'+id+'.png'; a.click();
+    };
+    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
+  };
+</script>
+</body>
+</html>

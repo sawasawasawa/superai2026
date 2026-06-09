@@ -1,0 +1,35 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','lineColor':'#2D2D2D'}}}%%
+flowchart LR
+  classDef infra fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef app fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:2px;
+  classDef product fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:2px;
+  classDef ext fill:#1F6FEB,stroke:#0B3D91,color:#ffffff,stroke-width:2px;
+  classDef infraopt fill:#FFB84D,stroke:#232F3E,color:#232F3E,stroke-width:2px,stroke-dasharray:6 4;
+
+  subgraph APP["APP TRACK . Kuan (client)"]
+    A1["iPhone capture app (native)<br/>records + streams audio, plays the voice persona"]:::app
+    A2["Vercel wall + dispute/appeal UI<br/>live bust feed + QR"]:::app
+  end
+  subgraph INFRA["INFRA TRACK . Mateusz (backend) = the score"]
+    I1["Transcribe Streaming"]:::infra
+    I2["Memory blackboard<br/>AgentCore Memory + S3 Vectors"]:::infra
+    I3["3 agents on Bedrock<br/>Watcher / Prosecutor / Judge"]:::infra
+    I4["Exa fact-check tool"]:::ext
+    I5["API Gateway WebSocket push"]:::infra
+    I6["Bailiff + Stripe lie-tax (optional)<br/>sentencing + charge"]:::infraopt
+  end
+  subgraph PRODUCT["PRODUCT TRACK . Megan + Stephane"]
+    P1["Pendant industrial design<br/>form factor + concept + render"]:::product
+    P2["Demo recording in .keynote<br/>orchestration firing -> gotcha -> wall"]:::product
+    P3["Agentic Architecture Disclosure<br/>+ pitch / narrative"]:::product
+  end
+
+  A1 -->|audio| I1 --> I2 --> I3
+  I3 --> I4 --> I3
+  I3 -.->|optional| I6
+  I3 -->|verdict| I5 --> A2
+  I3 -->|voice persona| A1
+  A2 -->|dispute| I3
+  P1 -.->|future device feeds| A1
+  P2 -.->|packages| A2
+  P3 -.->|explains| I3

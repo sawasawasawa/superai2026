@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1"/>
+<title>BUAYA - live transcribe</title>
+<style>
+  :root{--ink:#2D2D2D;--paper:#F5E6D3;--go:#00796B;--stop:#B00020;--accent:#4A148C}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Helvetica Neue",Arial,sans-serif;
+       padding:18px;line-height:1.5}
+  h1{font-size:22px;margin:0 0 4px}
+  h2{font-size:16px;margin:22px 0 8px;border-top:1.5px solid var(--ink);padding-top:14px}
+  .sub{font-size:13px;color:#5b4a36;margin:0 0 6px}
+  #who{font-size:13px;font-weight:700;color:var(--accent);margin:0 0 14px}
+  button{font:inherit;font-weight:700;color:#fff;border:none;border-radius:12px;cursor:pointer;background:var(--accent)}
+  #rec{font-size:18px;padding:16px 22px;width:100%;background:var(--go)} #rec.recording{background:var(--stop)}
+  #status{font-size:13px;margin:12px 0;min-height:18px;color:var(--accent);font-weight:600}
+  #out{background:#fff;border:1.5px solid var(--ink);border-radius:12px;padding:14px;
+       min-height:120px;font-size:17px;white-space:pre-wrap}
+  .partial{color:#8a7a63}.final{color:var(--ink)}
+  #cleaned{background:#eef7f4;border:1.5px solid var(--go);border-radius:12px;padding:14px;
+       margin-top:8px;font-size:16px;white-space:pre-wrap;min-height:24px;color:#143}
+  .row{display:flex;gap:8px}
+  #q{flex:1;font:inherit;padding:10px;border:1.5px solid var(--ink);border-radius:10px}
+  #searchBtn{padding:10px 16px;border-radius:10px}
+  #results{margin-top:10px}
+  .hit{background:#fff;border:1px solid #cdbfa8;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:14px}
+  .hit .meta{font-size:12px;color:#5b4a36;font-weight:700}
+  select{font:inherit;padding:9px;border:1.5px solid var(--ink);border-radius:10px}
+  #browse{margin-top:10px}
+  .rec{background:#fff;border:1px solid #cdbfa8;border-radius:8px;padding:8px 10px;margin-bottom:6px;font-size:14px}
+  .rec .meta{font-size:12px;color:#5b4a36;font-weight:700;margin-bottom:2px}
+  .rec button{font-size:12px;padding:5px 10px;margin-top:6px}
+  .in{color:var(--go)} .out{color:#B00020}
+</style>
+</head>
+<body>
+  <h1>&#128054; BUAYA &mdash; live transcribe</h1>
+  <p class="sub">Hit record, talk, watch the stream come back from Amazon Transcribe.</p>
+  <div id="who"></div>
+
+  <button id="rec">Record</button>
+  <div id="status">idle</div>
+  <div id="out"></div>
+
+  <h2>Cleaned transcript (loud-room filter)</h2>
+  <div id="cleaned"></div>
+
+  <h2>Team knowledgebase (everyone's transcripts)</h2>
+  <div class="row">
+    <input id="q" placeholder="search what anyone said..."/>
+    <button id="searchBtn">Search</button>
+  </div>
+  <div id="results"></div>
+
+  <h2>Browse recordings</h2>
+  <div class="row">
+    <select id="author">
+      <option value="">All authors</option>
+      <option value="buaya">buaya (Mateusz)</option>
+      <option value="megan">megan</option>
+      <option value="stephane">stephane</option>
+      <option value="kuan">kuan</option>
+    </select>
+    <button id="loadBtn">Load</button>
+  </div>
+  <div id="browse"></div>
+
+  <script src="/config.js"></script>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

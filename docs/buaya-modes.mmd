@@ -1,0 +1,36 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','lineColor':'#2D2D2D'}}}%%
+flowchart TB
+  classDef person fill:#00796B,stroke:#04443C,color:#ffffff,stroke-width:2px;
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef agent fill:#4A148C,stroke:#2A0A52,color:#ffffff,stroke-width:3px;
+  classDef wall fill:#111111,stroke:#000000,color:#ffffff,stroke-width:2px;
+  classDef mode fill:#FFFFFF,stroke:#2D2D2D,color:#2D2D2D,stroke-width:1.5px,stroke-dasharray:5 3;
+
+  subgraph MEMBERS["Each member runs their own app . attribution is free, no diarization"]
+    M1["Mateusz app<br/>tags {space_id, speaker=mateusz}"]:::person
+    M2["Kuan app<br/>tags {space_id, speaker=kuan}"]:::person
+    M3["Megan app<br/>tags {space_id, speaker=megan}"]:::person
+  end
+
+  KB["Common knowledge base (AWS)<br/>claims keyed by (space_id, subject, predicate, speaker, time)<br/>partitioned + filtered by space_id"]:::aws
+
+  subgraph COURT["Same courtroom, scoped by mode"]
+    W["WATCHER<br/>scans the space stream"]:::agent
+    P["PROSECUTOR<br/>gather conflicting claims + Exa"]:::agent
+    J["JUDGE . accountability tone<br/>self-contradiction OR interpersonal disagreement<br/>flags + evidence, does not 'accuse'"]:::agent
+  end
+
+  PMODE["PERSONAL mode<br/>compare a claim to your OWN past claims"]:::mode
+  TMODE["TEAM mode<br/>compare ACROSS all speakers in the space"]:::mode
+  WALL["Shared team wall + per-member personal view<br/>dispute / confirm = human-in-the-loop"]:::wall
+
+  M1 --> KB
+  M2 --> KB
+  M3 --> KB
+  KB <--> W
+  W --> P --> J
+  P -.-> KB
+  PMODE -.->|scope = self| W
+  TMODE -.->|scope = space| W
+  J --> WALL
+  WALL -.->|dispute / confirm| J
