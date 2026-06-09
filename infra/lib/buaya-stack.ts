@@ -155,16 +155,26 @@ export class BuayaStack extends cdk.Stack {
     eventsTable.grantWriteData(putEventFn);
     eventsTable.grantReadData(listEventsFn);
 
+    const mePutFn = makeFn('MePutFn', 'me-put', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantWriteData(mePutFn);
+    // me-put needs read access too (to return the updated item via GetCommand)
+    usersTable.grantReadData(mePutFn);
+
+    const meGetFn = makeFn('MeGetFn', 'me-get', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantReadData(meGetFn);
+
     const httpApi = new HttpApi(this, 'BuayaHttp', {
       corsPreflight: {
         allowOrigins: ['*'],
-        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],
+        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS, CorsHttpMethod.PUT],
         allowHeaders: ['content-type'],
       },
     });
     httpApi.addRoutes({ path: '/users', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('CreateUserInt', createUserFn) });
     httpApi.addRoutes({ path: '/events', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PutEventInt', putEventFn) });
     httpApi.addRoutes({ path: '/users/{userId}/events', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('ListEventsInt', listEventsFn) });
+    httpApi.addRoutes({ path: '/me', methods: [HttpMethod.PUT], integration: new HttpLambdaIntegration('MePutInt', mePutFn) });
+    httpApi.addRoutes({ path: '/me', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('MeGetInt', meGetFn) });
 
     // Full single row (text + analysis + speakers) for the click-into-transcript view.
     const getEventFn = makeFn('GetEventFn', 'get-event', { EVENTS_TABLE: eventsTable.tableName });
