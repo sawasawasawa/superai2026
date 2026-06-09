@@ -34,3 +34,6 @@ web/public/config.js
 
 # os / editor noise
 *.log
+
+# session scratch PRDs (Algorithm WORK dir written to cwd)
+MEMORY/

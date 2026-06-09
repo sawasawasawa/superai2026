@@ -12,6 +12,21 @@ const br = new BedrockRuntimeClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
 const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
+const KNOWN_SPEAKERS = (process.env.KNOWN_SPEAKERS || 'Mateusz,Megan,Stephane,Kuan').split(',').map((s) => s.trim()).filter(Boolean);
+
+// Infer real first names for spk_N labels from in-conversation cues only (no guessing).
+async function deriveNames(diarizedText, ownerHint) {
+  const raw = await converse(
+    'A diarized transcript with labels spk_0, spk_1, etc. follows. Using ONLY explicit cues ' +
+    '(self-introductions, address-by-name, "thanks X", sign-offs), infer each label\'s real ' +
+    'first name. People who MAY be present (do NOT assume any are): ' + KNOWN_SPEAKERS.join(', ') +
+    '. ' + (ownerHint || '') + ' Return ONLY minified JSON mapping label to name. OMIT any label ' +
+    'without clear evidence. Never guess.\n\n' + String(diarizedText).slice(0, 9000), 300);
+  const j = parseJsonLoose(raw) || {};
+  const out = {};
+  for (const k of Object.keys(j)) { if (/^spk_\d+$/.test(k) && j[k]) out[k] = String(j[k]).trim().slice(0, 40); }
+  return out;
+}
 
 // EventBridge: "Transcribe Job State Change". On COMPLETED we fetch the batch transcript, clean +
 // analyze it (enrichment + courtroom verdict, with an optional Exa people-search), then UPGRADE the
@@ -83,10 +98,22 @@ exports.handler = async (event) => {
     existing = (await ddb.send(new GetCommand({ TableName: process.env.EVENTS_TABLE, Key: { userId, ts: sessionTs } }))).Item || {};
   } catch {}
   const liveText = existing.liveText || existing.text || '';
+
+  // Postprocessing: derive speaker names from context (acoustic voiceprint matching, when
+  // enrolled, can override these later). Best-effort; merges over any existing/manual names.
+  let speakers = existing.speakers || {};
+  try {
+    if (/spk_\d+\s*:/.test(cleanText)) {
+      const ownerHint = userId === 'buaya' ? 'The recording owner is Mateusz (userId buaya); often but NOT always a speaker.' : '';
+      speakers = { ...speakers, ...(await deriveNames(cleanText, ownerHint)) };
+    }
+  } catch (e) { console.error('name derive failed', e && e.name); }
+
   const item = {
     ...existing,
     userId,
     ts: sessionTs,
+    speakers,
     type: existing.type || 'transcript',
     shared: existing.shared !== false,
     liveText,
