@@ -88,6 +88,24 @@ async function diarize(text) {
   return out;
 }
 
+// Postprocessing: infer real first names for spk_N labels from in-conversation cues only.
+// KNOWN_SPEAKERS are candidates (the team), NOT assumptions; any may be absent (edge case:
+// the recorder, Mateusz, may not be speaking at all), so unnamed labels are left as spk_N.
+const KNOWN_SPEAKERS = (process.env.KNOWN_SPEAKERS || 'Mateusz,Megan,Stephane,Kuan').split(',').map((s) => s.trim()).filter(Boolean);
+async function deriveNames(diarizedText, ownerHint) {
+  const { text: raw } = await converse(
+    'A diarized transcript with labels spk_0, spk_1, etc. follows. Using ONLY explicit cues in ' +
+    'the conversation (self-introductions, people addressing each other by name, "thanks X", ' +
+    'sign-offs), infer each speaker label\'s real first name. People who MAY be present (do NOT ' +
+    'assume any of them are): ' + KNOWN_SPEAKERS.join(', ') + '. ' + (ownerHint || '') +
+    ' Return ONLY minified JSON mapping label to name, e.g. {"spk_0":"Megan"}. OMIT any label ' +
+    'you cannot name from clear evidence. Never guess.\n\n' + String(diarizedText).slice(0, 9000), 300);
+  const j = parseLoose(raw) || {};
+  const out = {};
+  for (const k of Object.keys(j)) { if (/^spk_\d+$/.test(k) && j[k]) out[k] = String(j[k]).trim().slice(0, 40); }
+  return out;
+}
+
 exports.handler = async (event = {}) => {
   const dry = !!event.dry;
   const limit = event.limit ? Number(event.limit) : Infinity;
@@ -134,6 +152,39 @@ exports.handler = async (event = {}) => {
       } catch (e) { failed++; console.error('diarize failed', it.userId, it.ts, e && e.name, e && e.message); }
     }
     const result = { mode: 'diarize', scanned: items.length, needed: todo.length, done, failed, dry, samples };
+    console.log(JSON.stringify(result));
+    return result;
+  }
+
+  // --- names mode: derive speaker names from context for diarized rows ---
+  if (event.mode === 'names') {
+    const force = !!event.force;
+    const ownerName = { buaya: 'Mateusz' }; // userId -> real name of the device owner
+    const todo = items.filter((it) => {
+      const dt = it.diarizedText || (/spk_\d+\s*:/.test(it.text || '') ? it.text : '');
+      return dt && (force || !(it.speakers && Object.keys(it.speakers).length));
+    });
+    const samples = []; let done = 0, failed = 0;
+    for (const it of todo) {
+      if (done >= limit) break;
+      try {
+        const dt = it.diarizedText || it.text;
+        const hint = ownerName[it.userId]
+          ? `The person who made this recording is ${ownerName[it.userId]} (userId ${it.userId}); they are OFTEN but NOT always one of the speakers, so only label a speaker as ${ownerName[it.userId]} if the conversation makes it clear.`
+          : '';
+        const names = await deriveNames(dt, hint);
+        if (Object.keys(names).length && !dry) {
+          await ddb.send(new UpdateCommand({
+            TableName: process.env.EVENTS_TABLE, Key: { userId: it.userId, ts: Number(it.ts) },
+            UpdateExpression: 'SET #s = :s', ExpressionAttributeNames: { '#s': 'speakers' },
+            ExpressionAttributeValues: { ':s': { ...(it.speakers || {}), ...names } },
+          }));
+        }
+        if (samples.length < 6) samples.push({ userId: it.userId, ts: it.ts, names });
+        done++;
+      } catch (e) { failed++; console.error('names failed', it.userId, it.ts, e && e.name); }
+    }
+    const result = { mode: 'names', scanned: items.length, needed: todo.length, done, failed, dry, samples };
     console.log(JSON.stringify(result));
     return result;
   }
