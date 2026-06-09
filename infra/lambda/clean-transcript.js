@@ -26,7 +26,7 @@ exports.handler = async (event) => {
 
   let cleaned = '';
   try {
-    const r = await br.send(new ConverseCommand({
+    const r = await sendWithRetry(new ConverseCommand({
       modelId: MODEL,
       messages: [{ role: 'user', content: [{ text: prompt }] }],
       inferenceConfig: { maxTokens: 2000, temperature: 0.2 },
@@ -41,3 +41,19 @@ exports.handler = async (event) => {
   await ddb.send(new PutCommand({ TableName: process.env.EVENTS_TABLE, Item: item }));
   return { statusCode: 200, headers: { 'content-type': 'application/json' }, body: JSON.stringify(item) };
 };
+
+// The us.* cross-region profile intermittently 403s ("subscription still being processed") when a
+// request routes to a region this account can't reach; those failures are transient, so retry.
+async function sendWithRetry(cmd, tries = 5) {
+  const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException'];
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try { return await br.send(cmd); }
+    catch (e) {
+      lastErr = e;
+      if (!RETRYABLE.includes(e && e.name)) throw e;
+      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
+    }
+  }
+  throw lastErr;
+}

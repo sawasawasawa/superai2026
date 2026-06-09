@@ -211,7 +211,9 @@ async function fetchFull(uid, tss) {
       const r = await fetch(`${API}/event?userId=${encodeURIComponent(uid)}&ts=${ts}`);
       const row = await r.json();
       if (row) {
-        if (row.text) parts.push(row.text);
+        // prefer a diarized version (acoustic spk_N from Transcribe, or the LLM best-effort)
+        const t = row.diarizedText || row.text;
+        if (t) parts.push(t);
         if (row.speakers && !Object.keys(speakers).length) speakers = row.speakers;
       }
     } catch (e) { /* skip this clip */ }

@@ -179,8 +179,8 @@ export class BuayaStack extends cdk.Stack {
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
       EVENTS_TABLE: eventsTable.tableName,
-      MODEL_ID: 'us.anthropic.claude-sonnet-4-6',
-    });
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(90) });
     cleanFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantWriteData(cleanFn);
     httpApi.addRoutes({ path: '/clean', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('CleanInt', cleanFn) });
@@ -199,8 +199,9 @@ export class BuayaStack extends cdk.Stack {
     // participant CLI role is denied Bedrock; the Lambda role carries the bedrockInvoke grant.
     const summarizeBackfillFn = makeFn('SummarizeBackfillFn', 'summarize-backfill', {
       EVENTS_TABLE: eventsTable.tableName,
-      // Nova Lite: works today. Claude 3.5 Haiku access was still provisioning in this account.
-      MODEL_ID: 'us.amazon.nova-lite-v1:0',
+      // Opus 4.6 is the enabled, invokable Claude model in this account right now. Sonnet 4.6
+      // currently returns "Marketplace subscription still processing"; Opus 4.6 works.
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
     }, { timeout: cdk.Duration.minutes(5) });
     summarizeBackfillFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadWriteData(summarizeBackfillFn);
@@ -248,7 +249,7 @@ export class BuayaStack extends cdk.Stack {
       {
         EVENTS_TABLE: eventsTable.tableName,
         RECORDINGS_BUCKET: recordings.bucketName,
-        MODEL_ID: 'us.anthropic.claude-sonnet-4-6',
+        MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
         EXA_SECRET_ARN: exaSecret.secretArn,
       },
       { timeout: cdk.Duration.minutes(2), memorySize: 512 },
@@ -276,7 +277,7 @@ export class BuayaStack extends cdk.Stack {
     const enrichFn = makeFn(
       'EnrichEventsFn',
       'enrich-events',
-      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-sonnet-4-6' },
+      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-opus-4-6-v1' },
       { timeout: cdk.Duration.minutes(5), memorySize: 512 },
     );
     enrichFn.addToRolePolicy(bedrockInvoke);

@@ -57,7 +57,7 @@ async function enrich(text) {
     'speakers (integer estimate of distinct speakers), diarized (the transcript rewritten as inferred ' +
     'speaker turns formatted as "S1: ...\\nS2: ..."; if a single speaker, prefix everything "S1:"). ' +
     'Transcript:\n\n' + text.slice(0, 12000);
-  const r = await br.send(new ConverseCommand({
+  const r = await sendWithRetry(new ConverseCommand({
     modelId: MODEL,
     messages: [{ role: 'user', content: [{ text: prompt }] }],
     inferenceConfig: { maxTokens: 1800, temperature: 0.2 },
@@ -74,4 +74,20 @@ async function enrich(text) {
     speakers: Number.isInteger(j.speakers) ? j.speakers : (parseInt(j.speakers, 10) || 1),
     diarized: typeof j.diarized === 'string' ? j.diarized : '',
   };
+}
+
+// The us.* cross-region profile intermittently 403s ("subscription still being processed") when a
+// request routes to a region this account can't reach; those failures are transient, so retry.
+async function sendWithRetry(cmd, tries = 5) {
+  const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException'];
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try { return await br.send(cmd); }
+    catch (e) {
+      lastErr = e;
+      if (!RETRYABLE.includes(e && e.name)) throw e;
+      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
+    }
+  }
+  throw lastErr;
 }

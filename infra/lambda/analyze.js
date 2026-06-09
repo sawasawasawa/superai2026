@@ -44,13 +44,17 @@ exports.handler = async (event) => {
   const transcript = diarize((data && data.results) || {});
   if (!transcript || transcript.length < 5) { console.warn('empty batch transcript', userId, sessionTs); return; }
 
-  // 1) Enrichment + clean (one Claude call, strict JSON out).
-  const enrich = parseJsonLoose(await converse(
-    'You are processing a speech-to-text transcript from a LOUD conference (cross-talk, ASR ' +
-    'artifacts, filler words). Return ONLY minified JSON with keys: clean (a faithful de-noised ' +
-    'transcript that PRESERVES any "spk_N:" speaker labels; do NOT summarize), summary (<=2 ' +
-    'sentences), claims (array of checkable factual claims), people (array of distinct person ' +
-    'names mentioned). Transcript:\n\n' + transcript, 2500)) || {};
+  // 1) Enrichment + clean (one Claude call, strict JSON out). Wrapped so a Bedrock failure
+  // STILL stores the diarized batch transcript (diarization is decoupled from the LLM).
+  let enrich = {};
+  try {
+    enrich = parseJsonLoose(await converse(
+      'You are processing a speech-to-text transcript from a LOUD conference (cross-talk, ASR ' +
+      'artifacts, filler words). Return ONLY minified JSON with keys: clean (a faithful de-noised ' +
+      'transcript that PRESERVES any "spk_N:" speaker labels; do NOT summarize), summary (<=2 ' +
+      'sentences), topics (3 to 6 short lowercase tags), claims (array of checkable factual ' +
+      'claims), people (array of distinct person names mentioned). Transcript:\n\n' + transcript, 2500)) || {};
+  } catch (e) { console.error('enrich failed; storing raw diarized transcript', e && e.name, e && e.message); }
   const cleanText = (enrich.clean && String(enrich.clean).trim()) || transcript;
 
   // 2) Optional Exa people-search on the first named person (best-effort; secret may be empty).
@@ -59,15 +63,18 @@ exports.handler = async (event) => {
   const firstPerson = Array.isArray(enrich.people) ? enrich.people[0] : null;
   const exaContext = firstPerson && exaKey ? await exaPeopleSearch(firstPerson, exaKey) : null;
 
-  // 3) Courtroom verdict (one Claude call).
-  const verdict = parseJsonLoose(await converse(
-    'You are BUAYA, a satirical courtroom judge. Given a cleaned transcript' +
-    (exaContext ? ' and web context about a person mentioned' : '') +
-    ', decide whether there is a checkable claim or contradiction worth prosecuting. Return ONLY ' +
-    'minified JSON: openCase (bool), evidence (array of short strings), verdict ("GUILTY"|"NO_CASE"), ' +
-    'confidence (0..1), gotchaLine (a short in-character one-liner; "" if NO_CASE).\n\nTRANSCRIPT:\n' +
-    cleanText + (exaContext ? '\n\nWEB CONTEXT:\n' + JSON.stringify(exaContext).slice(0, 2500) : ''),
-    1200)) || { openCase: false, verdict: 'NO_CASE', confidence: 0, evidence: [], gotchaLine: '' };
+  // 3) Courtroom verdict (one Claude call). Best-effort; never blocks storing the transcript.
+  let verdict = { openCase: false, verdict: 'NO_CASE', confidence: 0, evidence: [], gotchaLine: '' };
+  try {
+    verdict = parseJsonLoose(await converse(
+      'You are BUAYA, a satirical courtroom judge. Given a cleaned transcript' +
+      (exaContext ? ' and web context about a person mentioned' : '') +
+      ', decide whether there is a checkable claim or contradiction worth prosecuting. Return ONLY ' +
+      'minified JSON: openCase (bool), evidence (array of short strings), verdict ("GUILTY"|"NO_CASE"), ' +
+      'confidence (0..1), gotchaLine (a short in-character one-liner; "" if NO_CASE).\n\nTRANSCRIPT:\n' +
+      cleanText + (exaContext ? '\n\nWEB CONTEXT:\n' + JSON.stringify(exaContext).slice(0, 2500) : ''),
+      1200)) || verdict;
+  } catch (e) { console.error('verdict failed', e && e.name); }
 
   // 4) Upgrade the original row in place; preserve the live transcript.
   let existing = {};
@@ -88,6 +95,9 @@ exports.handler = async (event) => {
     audioKey: `recordings/${userId}/${sessionTs}.wav`,
     analysis: {
       summary: enrich.summary || '',
+      topics: Array.isArray(enrich.topics) ? enrich.topics.map((t) => String(t).toLowerCase().trim()).filter(Boolean).slice(0, 6) : [],
+      words: String(cleanText || '').trim().split(/\s+/).filter(Boolean).length,
+      preview: ((String(cleanText || '').replace(/\s+/g, ' ').trim().match(/^.*?[.!?](\s|$)/) || [''])[0] || String(cleanText || '').slice(0, 200)).trim().slice(0, 200),
       claims: Array.isArray(enrich.claims) ? enrich.claims : [],
       people: Array.isArray(enrich.people) ? enrich.people : [],
       exa: exaContext || undefined,
@@ -102,12 +112,30 @@ exports.handler = async (event) => {
 
 // --- helpers ---
 async function converse(prompt, maxTokens) {
-  const r = await br.send(new ConverseCommand({
+  const cmd = new ConverseCommand({
     modelId: MODEL,
     messages: [{ role: 'user', content: [{ text: prompt }] }],
     inferenceConfig: { maxTokens: maxTokens || 1500, temperature: 0.2 },
-  }));
+  });
+  const r = await sendWithRetry(cmd);
   return (r.output.message.content || []).map((c) => c.text || '').join('').trim();
+}
+
+// The us.* cross-region inference profile intermittently returns AccessDenied ("subscription
+// still being processed") when a request routes to a region this account can't reach. Those
+// failures are transient (~1 in 5), so retry a few times before giving up.
+async function sendWithRetry(cmd, tries = 5) {
+  const RETRYABLE = ['AccessDeniedException', 'ThrottlingException', 'ServiceUnavailableException', 'ModelNotReadyException', 'ModelTimeoutException'];
+  let lastErr;
+  for (let i = 0; i < tries; i++) {
+    try { return await br.send(cmd); }
+    catch (e) {
+      lastErr = e;
+      if (!RETRYABLE.includes(e && e.name)) throw e;
+      await new Promise((res) => setTimeout(res, 700 * (i + 1)));
+    }
+  }
+  throw lastErr;
 }
 
 function parseJsonLoose(s) {
