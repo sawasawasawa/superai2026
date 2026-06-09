@@ -167,10 +167,30 @@ export class BuayaStack extends cdk.Stack {
     const meGetFn = makeFn('MeGetFn', 'me-get', { USERS_TABLE: usersTable.tableName });
     usersTable.grantReadData(meGetFn);
 
+    // --- PrepSession table: persists Scout dossier + Briefer output per session ---
+    const prepTable = new dynamodb.Table(this, 'BuayaPrep', {
+      partitionKey: { name: 'id', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // Prep orchestration Lambda: Scout + Briefer in one cold start (no Lambda chaining).
+    const prepFn = makeFn('PrepFn', 'prep', {
+      PREP_TABLE: prepTable.tableName,
+      USERS_TABLE: usersTable.tableName,
+      EXA_SECRET_ARN: exaSecret.secretArn,
+      // Opus 4.6 is the enabled Claude model in this account. Sonnet 4.6 is subscription-blocked.
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(60) });
+    prepTable.grantReadWriteData(prepFn);
+    usersTable.grantReadData(prepFn);
+    exaSecret.grantRead(prepFn);
+    prepFn.addToRolePolicy(bedrockInvoke);
+
     const httpApi = new HttpApi(this, 'BuayaHttp', {
       corsPreflight: {
         allowOrigins: ['*'],
-        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS, CorsHttpMethod.PUT],
+        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS, CorsHttpMethod.PUT, CorsHttpMethod.PATCH],
         allowHeaders: ['content-type'],
       },
     });
@@ -189,6 +209,11 @@ export class BuayaStack extends cdk.Stack {
     const searchEventsFn = makeFn('SearchEventsFn', 'search-events', { EVENTS_TABLE: eventsTable.tableName });
     eventsTable.grantReadData(searchEventsFn);
     httpApi.addRoutes({ path: '/search', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SearchInt', searchEventsFn) });
+
+    // Conversation prep: Scout + Brief + editable checklist, all in one Lambda.
+    httpApi.addRoutes({ path: '/prep', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepInt', prepFn) });
+    httpApi.addRoutes({ path: '/prep/{id}/resolve-person', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepResolveInt', prepFn) });
+    httpApi.addRoutes({ path: '/prep/{id}/checklist', methods: [HttpMethod.PATCH], integration: new HttpLambdaIntegration('PrepChecklistInt', prepFn) });
 
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
