@@ -75,19 +75,19 @@ Reuses the Exa secret already wired for the prosecutor. Node 20 has global `fetc
 
 ### Task 3.1: BuayaPrep table + Briefer
 **Files:** Create `infra/lambda/briefer.js`; Modify stack.
-- [ ] Stack: add `const prepTable = new dynamodb.Table(this,'BuayaPrep',{ partitionKey:{name:'id',type:STRING}, billingMode:PAY_PER_REQUEST, removalPolicy:DESTROY });`
+- [ ] Stack: add `const prepTable = new dynamodb.Table(this,'BuayaPrep',{ partitionKey:{ name:'id', type: dynamodb.AttributeType.STRING }, billingMode: dynamodb.BillingMode.PAY_PER_REQUEST, removalPolicy: cdk.RemovalPolicy.DESTROY });` (use the same fully-qualified idioms as the rest of the stack).
 - [ ] `briefer.js` (mirror `clean-transcript.js` for the Bedrock Converse call, `MODEL_ID` env): input `{ dossier, intent, template?, profile, priorEvents? }`; prompt Claude to return STRICT JSON `{ briefing: string, checklist: [{id,text,status:'open'}] }` (3-7 items, tailored to intent/template). Parse defensively.
-- [ ] Stack: `makeFn('BrieferFn','briefer',{MODEL_ID:'us.anthropic.claude-3-5-haiku-20241022-v1:0'}); brieferFn.addToRolePolicy(bedrockInvoke);`
+- [ ] Stack: `makeFn('BrieferFn','briefer',{ MODEL_ID:'us.anthropic.claude-sonnet-4-20250514-v1:0' }); brieferFn.addToRolePolicy(bedrockInvoke);` (spec §4: **Sonnet** for the one-time briefing. If Sonnet access is not yet granted in the temp account, fall back to `us.anthropic.claude-3-5-haiku-20241022-v1:0`, then `us.amazon.nova-lite-v1:0`.)
 - [ ] Verify: `aws lambda invoke` with a sample dossier+intent returns a briefing + 3-7 checklist items.
 - [ ] Commit: `feat(copilot): Briefer + BuayaPrep table`
 
 ### Task 3.2: Prep orchestration endpoints
 **Files:** Create `infra/lambda/prep.js`; Modify stack.
 - [ ] `prep.js`:
-  - `POST /prep { userId, person?, intent, template? }`: invoke Scout (`@aws-sdk/client-lambda` `InvokeCommand`, or refactor Scout into a shared module both import). If candidates -> persist a partial PrepSession (status `needs-person`) and return `{ sessionId, candidates }`. Else invoke Briefer, persist full PrepSession, return `{ sessionId, dossier, briefing, checklist }`.
+  - `POST /prep { userId, person?, intent, template? }` (userId from the request/auth): read the user's profile from `BuayaUsers` and **snapshot it into the PrepSession** (so the live Copilot reads the profile from the session, not `BuayaUsers`, at tick time, no extra grant on the hot path). Invoke Scout (prefer a shared `infra/lambda/scout-core.js` module imported by both `prep.js` and `scout.js` to avoid Lambda-chaining cold-start; `@aws-sdk/client-lambda` `InvokeCommand` is the fallback). Persist the profile snapshot onto the PrepSession (`profileSnapshot`). If candidates -> persist a partial PrepSession (status `needs-person`) and return `{ sessionId, candidates }`. Else invoke Briefer, persist full PrepSession (with the profile snapshot), return `{ sessionId, dossier, briefing, checklist }`.
   - `POST /prep/{id}/resolve-person { candidateId }`: enrich the chosen candidate (Scout), invoke Briefer, update the PrepSession, return `{ dossier, briefing, checklist }`.
   - `PATCH /prep/{id}/checklist { items }`: overwrite the checklist on the PrepSession (user edits).
-- [ ] Stack: `makeFn('PrepFn','prep',{ PREP_TABLE: prepTable.tableName, SCOUT_FN: scoutFn.functionName, BRIEFER_FN: brieferFn.functionName },{timeout: cdk.Duration.seconds(60)})`; `prepTable.grantReadWriteData(prepFn); scoutFn.grantInvoke(prepFn); brieferFn.grantInvoke(prepFn);` routes: `POST /prep`, `POST /prep/{id}/resolve-person`, `PATCH /prep/{id}/checklist`.
+- [ ] Stack: `makeFn('PrepFn','prep',{ PREP_TABLE: prepTable.tableName, USERS_TABLE: usersTable.tableName, SCOUT_FN: scoutFn.functionName, BRIEFER_FN: brieferFn.functionName },{timeout: cdk.Duration.seconds(60)})`; `prepTable.grantReadWriteData(prepFn); usersTable.grantReadData(prepFn); scoutFn.grantInvoke(prepFn); brieferFn.grantInvoke(prepFn);` routes: `POST /prep`, `POST /prep/{id}/resolve-person`, `PATCH /prep/{id}/checklist`.
 - [ ] Verify: `curl -X POST $HTTP/prep -d '{"userId":"u1","person":{"name":"<ambiguous>"},"intent":"..."}'` -> candidates; resolve -> briefing+checklist; a clear name -> briefing+checklist directly.
 - [ ] Commit: `feat(copilot): prep orchestration (scout+briefer) + checklist edit`
 
@@ -107,7 +107,7 @@ The existing WS default route -> `ingestFn` (courtroom) stays. We add two action
 ### Task 4.2: Copilot tick
 **Files:** Create `infra/lambda/copilot.js`; Modify stack.
 - [ ] `copilot.js`:
-  - On `{action:'copilot', segment, recentWindow}`: read `connectionId`; `GetCommand` Connections -> `sessionId`; `GetCommand` `BuayaPrep` -> briefing + checklist + intent + profile + dossier highlights.
+  - On `{action:'copilot', recentWindow}` (the rolling transcript buffer is the only input; no separate `segment` field): read `connectionId`; `GetCommand` Connections -> `sessionId`; `GetCommand` `BuayaPrep` -> briefing + checklist + intent + the **profile snapshot** + dossier highlights (all stored on the PrepSession at prep time, so no `BuayaUsers` read on the hot path).
   - Build the Bedrock Converse prompt: STABLE context (briefing/intent/profile/dossier `summary`+`talkingPoints`) + the **fresh checklist** + the recent transcript window. Ask for STRICT JSON: `{ checklistUpdates:[{id,status,evidence}], direction, directionChanged, suggestions:[..1-3], nudge?:{text,reason} }`. Use Haiku.
   - Nudge heuristic per spec: at most ~1/30s; only on shift / opening / item open past midpoint.
   - Push the result to the client via `ApiGatewayManagementApi` (mirror `push.js`, `CALLBACK_URL`).
@@ -160,3 +160,4 @@ The existing WS default route -> `ingestFn` (courtroom) stays. We add two action
 - Bedrock model access: if Claude Haiku is still provisioning in the temp account, fall back to `us.amazon.nova-lite-v1:0` (already used by `summarize-backfill`).
 - Live reliability is the main risk (all-in on live): debounce + Haiku + strict-JSON parsing with a safe fallback (skip a tick rather than crash). Demo on a rehearsed conversation (live demos are banned on stage); keep the deployed path real for judges.
 - Prompt caching: implement the stable-context/fresh-checklist split (spec §4); if the SDK Converse cache hook isn't wired in time, it still works (just costs a bit more) - do not block on it.
+- `web/src/main.js` (~560 lines today) gains the prep wizard + live panel + profile screen (~+300-500 lines). Fine for the hackathon single-file approach; if it gets unwieldy during Chunk 5, spend ~15 min extracting the prep wizard and live panel into separate inline `<script>` modules or HTML sections rather than fighting a 1000-line file. Optional: a `userId` GSI on `BuayaPrep` is not needed for the demo (no list-by-user endpoint); add later only if the follow-up path needs it.

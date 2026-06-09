@@ -33,6 +33,7 @@ PrepSession {
   person: { name?, linkedin?, hints? },
   intent: string, template?: 'networking'|'sales'|'recruiting'|'fundraising'|'interview',
   dossier: Dossier,              // reuse the Profiler Dossier schema
+  profileSnapshot: UserProfile,  // copied from BuayaUsers at prep time so the live Copilot needs no users-table read
   briefing: string,
   checklist: ChecklistItem[]
 }
@@ -46,7 +47,7 @@ Storage: `UserProfile` + `PrepSession` in DynamoDB (per-user partition); the Bri
 GET  /me                                   -> UserProfile
 PUT  /me { ...fields }                      -> UserProfile
 
-POST /prep { person?, intent, template? }
+POST /prep { userId, person?, intent, template? }   // userId from the request/auth
      -> { sessionId, briefing, checklist[], dossier }            // single strong match
      -> { sessionId, candidates: Candidate[] }                   // ambiguous -> user picks
 POST /prep/{id}/resolve-person { candidateId }
@@ -54,9 +55,10 @@ POST /prep/{id}/resolve-person { candidateId }
 PATCH /prep/{id}/checklist { items[] }       -> checklist[]       // user edits
 
 Live (over the existing API Gateway WebSocket):
-  bind: client sends { type:'bind', sessionId } right after connect; backend stores
-        connectionId -> sessionId in the existing connections table, so each Copilot tick
-        loads that PrepSession's briefing + checklist.
+  bind: client sends { action:'bind', sessionId } right after connect (the WS route
+        selection key is `$request.body.action`); backend stores connectionId -> sessionId
+        in the existing connections table, so each Copilot tick loads that PrepSession's
+        briefing + checklist.
   in:   transcript segments (already streaming)
   out:  { checklistUpdates:[{id,status,evidence}], direction, directionChanged:boolean,
           suggestions:string[1..3], nudge?:{text,reason} }      // canonical wire format (matches §4)
