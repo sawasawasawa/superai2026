@@ -5,8 +5,8 @@
 // us-west-2 where ~200ms trans-Pacific latency is fine. This loop has to react while people are
 // still talking, so it runs at the Vercel edge near the venue and routes generation through the
 // Vercel AI Gateway: one provider-agnostic key, no direct provider key required. This is the same
-// gateway the RAG endpoint (infra/lambda/ask.js) uses. The default model routes a fast Groq model
-// THROUGH the gateway, so no standalone GROQ_API_KEY is ever needed.
+// gateway the RAG endpoint (infra/lambda/ask.js) uses, so no standalone provider key is ever
+// needed in this codebase: the Vercel AI Gateway holds the provider credentials.
 //
 // Contract:  POST { delta: string, topics: [{name, status}] }
 //   -> { topics: [{name, status:'open'|'done'}], suggestion: string|null, rationale: string }
@@ -30,11 +30,12 @@ const Schema = z.object({
 });
 
 // Vercel AI Gateway (provider-agnostic, OpenAI-compatible). Set AI_GATEWAY_API_KEY in the Vercel
-// project env. LIVE_AGENT_MODEL picks the gateway model id (creator/model); the default routes the
-// same fast Groq model through the gateway, so only the gateway key is needed.
+// project env. LIVE_AGENT_MODEL picks the gateway model id (creator/model); the default is a Claude
+// model through the gateway. Override it with any model the gateway lists (a faster one suits this
+// real-time tier). Only the gateway key is needed.
 const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || '';
-const MODEL = process.env.LIVE_AGENT_MODEL || 'groq/llama-3.3-70b-versatile';
+const MODEL = process.env.LIVE_AGENT_MODEL || 'anthropic/claude-opus-4.7';
 
 const SYSTEM =
   'You are a live conversation copilot listening to a meeting in real time. ' +
