@@ -35,6 +35,9 @@ Relevnt closes that loop. It treats every conversation as a first class object: 
 
 ## How it works: the conversation loop
 
+<img width="1264" height="697" alt="how it works the conversation loop" src="https://github.com/user-attachments/assets/4f77fcdf-9a1b-4a4c-bba9-e731dc144ece" />
+
+
 ```mermaid
 flowchart LR
   classDef agent fill:#f3e9ff,stroke:#4A148C,color:#2a0a4a,stroke-width:2px;
