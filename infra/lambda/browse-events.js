@@ -12,8 +12,14 @@ const MAX = 5000; // safety cap
 const PROJECTION = 'userId, ts, #t, #s, #d, #a.summary, #a.topics, #a.words, #a.preview';
 const NAMES = { '#t': 'type', '#s': 'shared', '#a': 'analysis', '#d': 'durationMs' };
 
+// The Wall's "people you met" + "shared truth" needs a bit more: who was named and the
+// courtroom verdict (the record). Opt in with ?include=analysis so the default list stays light.
+const PROJECTION_FULL = PROJECTION + ', #a.people, #a.verdict, #a.claims';
+
 exports.handler = async (event) => {
   const userId = event.queryStringParameters && event.queryStringParameters.userId;
+  const full = event.queryStringParameters && event.queryStringParameters.include === 'analysis';
+  const projection = full ? PROJECTION_FULL : PROJECTION;
   let items = [];
   let ExclusiveStartKey;
   do {
@@ -22,13 +28,13 @@ exports.handler = async (event) => {
           TableName: process.env.EVENTS_TABLE,
           KeyConditionExpression: 'userId = :u',
           ExpressionAttributeValues: { ':u': String(userId) },
-          ProjectionExpression: PROJECTION,
+          ProjectionExpression: projection,
           ExpressionAttributeNames: NAMES,
           ExclusiveStartKey,
         })
       : new ScanCommand({
           TableName: process.env.EVENTS_TABLE,
-          ProjectionExpression: PROJECTION,
+          ProjectionExpression: projection,
           ExpressionAttributeNames: NAMES,
           ExclusiveStartKey,
         });

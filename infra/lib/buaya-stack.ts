@@ -92,6 +92,10 @@ export class BuayaStack extends cdk.Stack {
     exaSecret.grantRead(prosecutorFn);
     elevenLabsSecret.grantRead(judgeFn);
 
+    // Scout: Exa-powered person discovery + disambiguation (invoked by prep.js, no HTTP route).
+    const scoutFn = makeFn('ScoutFn', 'scout', { EXA_SECRET_ARN: exaSecret.secretArn });
+    exaSecret.grantRead(scoutFn);
+
     // --- Push Lambda: posts the verdict back over the WebSocket (CALLBACK_URL wired after the API exists) ---
     const pushFn = makeFn('PushFn', 'push', { TABLE_NAME: connections.tableName });
     connections.grantReadData(pushFn);
@@ -164,16 +168,82 @@ export class BuayaStack extends cdk.Stack {
     eventsTable.grantWriteData(putEventFn);
     eventsTable.grantReadData(listEventsFn);
 
+    const mePutFn = makeFn('MePutFn', 'me-put', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantWriteData(mePutFn);
+    // me-put needs read access too (to return the updated item via GetCommand)
+    usersTable.grantReadData(mePutFn);
+
+    const meGetFn = makeFn('MeGetFn', 'me-get', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantReadData(meGetFn);
+
+    // --- PrepSession table: persists Scout dossier + Briefer output per session ---
+    const prepTable = new dynamodb.Table(this, 'BuayaPrep', {
+      partitionKey: { name: 'id', type: dynamodb.AttributeType.STRING },
+      billingMode: dynamodb.BillingMode.PAY_PER_REQUEST,
+      removalPolicy: cdk.RemovalPolicy.DESTROY,
+    });
+
+    // Prep orchestration Lambda: Scout + Briefer in one cold start (no Lambda chaining).
+    const prepFn = makeFn('PrepFn', 'prep', {
+      PREP_TABLE: prepTable.tableName,
+      USERS_TABLE: usersTable.tableName,
+      EXA_SECRET_ARN: exaSecret.secretArn,
+      // Opus 4.6 is the enabled Claude model in this account. Sonnet 4.6 is subscription-blocked.
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(60) });
+    prepTable.grantReadWriteData(prepFn);
+    usersTable.grantReadData(prepFn);
+    exaSecret.grantRead(prepFn);
+    prepFn.addToRolePolicy(bedrockInvoke);
+
+    // Follow-up agent: transcript + intent + Exa dossier -> a drafted email + citations.
+    const followUpFn = makeFn('FollowUpFn', 'follow-up', {
+      PREP_TABLE: prepTable.tableName,
+      EXA_SECRET_ARN: exaSecret.secretArn,
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(60) });
+    prepTable.grantReadData(followUpFn);
+    exaSecret.grantRead(followUpFn);
+    followUpFn.addToRolePolicy(bedrockInvoke);
+
+    // --- Live Copilot (Chunk 4): WS `bind` + `copilot` tick over the existing WebSocket ---
+    // bind: associate this connection with a prep session (sets sessionId on the Connections row).
+    const wsBindFn = makeFn('WsBindFn', 'ws-bind', { TABLE_NAME: connections.tableName });
+    connections.grantWriteData(wsBindFn);
+
+    // copilot: per-tick loop -> Claude auto-checks the checklist + emits direction-reactive nudges.
+    const copilotFn = makeFn('CopilotFn', 'copilot', {
+      PREP_TABLE: prepTable.tableName,
+      TABLE_NAME: connections.tableName,
+      // Same enabled Opus 4.6 the other Bedrock handlers use (Sonnet 4.6 is subscription-blocked).
+      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+    }, { timeout: cdk.Duration.seconds(45) });
+    copilotFn.addToRolePolicy(bedrockInvoke);
+    prepTable.grantReadData(copilotFn);
+    connections.grantReadData(copilotFn);
+
+    wsApi.addRoute('bind', { integration: new WebSocketLambdaIntegration('BindInt', wsBindFn) });
+    wsApi.addRoute('copilot', { integration: new WebSocketLambdaIntegration('CopilotInt', copilotFn) });
+
+    // The Copilot pushes ticks straight back over the WebSocket (same pattern as pushFn).
+    copilotFn.addEnvironment(
+      'CALLBACK_URL',
+      `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
+    );
+    wsApi.grantManageConnections(copilotFn);
+
     const httpApi = new HttpApi(this, 'BuayaHttp', {
       corsPreflight: {
         allowOrigins: ['*'],
-        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS],
+        allowMethods: [CorsHttpMethod.GET, CorsHttpMethod.POST, CorsHttpMethod.OPTIONS, CorsHttpMethod.PUT, CorsHttpMethod.PATCH],
         allowHeaders: ['content-type'],
       },
     });
     httpApi.addRoutes({ path: '/users', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('CreateUserInt', createUserFn) });
     httpApi.addRoutes({ path: '/events', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PutEventInt', putEventFn) });
     httpApi.addRoutes({ path: '/users/{userId}/events', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('ListEventsInt', listEventsFn) });
+    httpApi.addRoutes({ path: '/me', methods: [HttpMethod.PUT], integration: new HttpLambdaIntegration('MePutInt', mePutFn) });
+    httpApi.addRoutes({ path: '/me', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('MeGetInt', meGetFn) });
 
     // Full single row (text + analysis + speakers) for the click-into-transcript view.
     const getEventFn = makeFn('GetEventFn', 'get-event', { EVENTS_TABLE: eventsTable.tableName });
@@ -184,6 +254,39 @@ export class BuayaStack extends cdk.Stack {
     const searchEventsFn = makeFn('SearchEventsFn', 'search-events', { EVENTS_TABLE: eventsTable.tableName });
     eventsTable.grantReadData(searchEventsFn);
     httpApi.addRoutes({ path: '/search', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SearchInt', searchEventsFn) });
+
+    // Semantic search (the meaning-based counterpart to keyword /search). Titan v2 embeds the
+    // query, then an in-Lambda cosine scan over the stored row vectors returns kNN. Tonight path
+    // is the cosine scan; S3 Vectors (managed kNN index) is the roadmap upgrade, not built tonight.
+    const semanticFn = makeFn('SemanticFn', 'semantic-search', {
+      EVENTS_TABLE: eventsTable.tableName,
+      EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+    }, { timeout: cdk.Duration.seconds(30), memorySize: 512 });
+    semanticFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadData(semanticFn);
+    httpApi.addRoutes({ path: '/semantic', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SemanticInt', semanticFn) });
+
+    // RAG "ask your conversations": embed the question, retrieve top-k, generate a grounded, cited
+    // answer. Generation is pinned to Amazon Nova Pro (reliable), NOT the flaky Opus default, with
+    // Nova Lite as fallback; Titan v2 handles the embeddings. The grounding gate lives inside ask.js
+    // (drops uncited claims); Amazon Bedrock Guardrails is the managed-version roadmap, not tonight.
+    const askFn = makeFn('AskFn', 'ask', {
+      EVENTS_TABLE: eventsTable.tableName,
+      EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+      MODEL_ID: 'us.amazon.nova-pro-v1:0',
+      FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
+    }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
+    askFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadData(askFn);
+    httpApi.addRoutes({ path: '/ask', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('AskInt', askFn) });
+
+    // Conversation prep: Scout + Brief + editable checklist, all in one Lambda.
+    httpApi.addRoutes({ path: '/prep', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepInt', prepFn) });
+    httpApi.addRoutes({ path: '/prep/{id}/resolve-person', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepResolveInt', prepFn) });
+    httpApi.addRoutes({ path: '/prep/{id}/checklist', methods: [HttpMethod.PATCH], integration: new HttpLambdaIntegration('PrepChecklistInt', prepFn) });
+
+    // Follow-up draft: warm researched email after a conversation.
+    httpApi.addRoutes({ path: '/follow-up', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('FollowUpInt', followUpFn) });
 
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
@@ -260,6 +363,9 @@ export class BuayaStack extends cdk.Stack {
         RECORDINGS_BUCKET: recordings.bucketName,
         MODEL_ID: M_NOVAPRO, // clean + structured analysis on the batch transcript
         FALLBACK_MODEL_ID: M_NOVALITE,
+        // Amazon Titan Text Embeddings V2: reliable (Amazon model, not Marketplace).
+        // analyze.js embeds each row best-effort so /semantic and /ask can do kNN.
+        EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
         EXA_SECRET_ARN: exaSecret.secretArn,
       },
       { timeout: cdk.Duration.minutes(2), memorySize: 512 },
