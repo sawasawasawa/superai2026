@@ -15,6 +15,7 @@ Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands)
 | What | Where |
 |------|-------|
 | **Live app (the product)** | https://web-puce-three-13.vercel.app/app.html |
+| **Judge login (HTTP Basic Auth)** | username **`judge`** · password **`superai2026`** (read-only demo account) |
 | **Live recorder (raw streaming transcribe)** | https://web-puce-three-13.vercel.app/ |
 | **Source repo** | https://github.com/sawasawasawa/superai2026 |
 | **Backend** | AWS `BuayaStack`, region `us-west-2` (API Gateway v2 WebSocket + HTTP, Lambda, DynamoDB, S3, Transcribe, Bedrock) |
@@ -24,7 +25,7 @@ Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands)
 | **Backend architecture** | [infra/ARCHITECTURE.md](./infra/ARCHITECTURE.md) |
 | **Stack / deployment diagram** | [docs/STACK.md](./docs/STACK.md) (Vercel edge + AWS BuayaStack + AI Gateway) |
 
-**Access:** the live app is gated by HTTP Basic Auth for the team. Demo credentials are provided in the DoraHacks submission notes. The source repository is public, so judges can review all code, infrastructure, and architecture without credentials.
+**Access:** the live app is gated by HTTP Basic Auth. Judges can log in with **username `judge` / password `superai2026`** (a read-only demo account). The source repository is public, so all code, infrastructure, and architecture can be reviewed without credentials. The live app reaches the deployed AWS backend directly; AWS session credentials are never shipped to the public frontend (recording is run locally by the team, and live demos are prohibited on the WEKA stage in any case).
 
 ---
 
