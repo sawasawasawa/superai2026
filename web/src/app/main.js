@@ -6,7 +6,7 @@
 
 import { Ic, tabBar, appBar, honesty } from './icons.js';
 import * as api from './api.js';
-import { convoHtml, mountConvo, transcriptContent } from './convo.js';
+import { convoHtml, mountConvo, transcriptContent, verdictCard } from './convo.js';
 
 const root = document.getElementById('root');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -273,11 +273,11 @@ function prepHtml() {
           </div>
           ${p.dossierOpen ? `
           <div class="exa-snippet">${esc(d.summary || 'No summary returned.')}</div>
-          ${sources ? `<div class="exa-foot" style="flex-wrap:wrap;gap:10px"><span class="exa-src">${Ic.spark({ style: 'fill:var(--purple)' })} sources</span>${sources}</div>` : ''}` : ''}
+          ${sources ? `<div class="exa-foot" style="flex-wrap:wrap;gap:10px"><span class="exa-src">${Ic.spark({ style: 'fill:var(--ac)' })} sources</span>${sources}</div>` : ''}` : ''}
         </div>
-        ${p.briefing ? `<div class="card" style="padding:13px 15px;background:var(--purple-tint);border:1px solid rgba(74,20,140,.18)">
-          <div class="kicker" style="color:var(--purple);margin-bottom:6px">YOUR ANGLE</div>
-          <div class="summary" style="font-size:15.5px">${esc(p.briefing)}</div></div>` : ''}
+        ${p.briefing ? `<div class="card angle">
+          <div class="card-head"><span class="kicker">YOUR ANGLE</span><span class="tag blue">Briefer · Opus</span></div>
+          <div class="summary">${esc(p.briefing)}</div></div>` : ''}
         <div><div class="row between" style="margin-bottom:4px"><span class="kicker">PREP CHECKLIST</span><span class="kicker">${p.checklist.length} ITEMS</span></div>
           <div class="checklist">${items}
             <div class="cl-add" data-action="addItem">${Ic.plus({})} Add a checklist item</div></div></div>
@@ -402,10 +402,11 @@ function liveHtml() {
   // Guidance slot shows the nudge when it matters, otherwise at most two questions.
   const nudgeCard = l.nudge ? `<div class="nudge"><div class="nudge-top">${Ic.spark({ w: 14, h: 14, style: 'fill:var(--purple)' })}<span class="nudge-tag">now's the moment</span></div>
     <div class="nudge-text">${esc(l.nudge.text)}</div><div class="nudge-reason">${Ic.arrow({ w: 13, h: 13 })} ${esc(l.nudge.reason || '')}</div><div class="nudge-timer"></div></div>` : '';
-  const suggCards = (l.suggestions || []).slice(0, 2).map((q) => `<div class="sugg"><span class="q">Q.</span><span>${esc(q)}</span></div>`).join('');
+  const suggCards = (l.suggestions || []).slice(0, 2).map((q) => `<div class="sugg"><span class="q">›</span><span>${esc(q)}</span></div>`).join('');
   const guide = l.nudge
     ? nudgeCard
-    : `<div class="kicker" style="margin-bottom:7px">SUGGESTED</div>${suggCards || '<p class="hint" style="margin:0">Listening. A guiding question will appear here when it helps.</p>'}`;
+    : `<div class="card sugg-card"><div class="card-head"><span class="kicker">SUGGESTED</span><span class="muted" style="font-size:10.5px;font-weight:700;letter-spacing:.5px">COPILOT</span></div>
+        <div class="suggs">${suggCards || '<p class="hint" style="margin:0">Listening. A guiding question will appear here when it helps.</p>'}</div></div>`;
   return `<div class="screen">${safeTop}<div class="body copilot copilot--fixed">
     <div class="live-listen">${listening(l.mic ? 'listening (mic)' : 'listening', !!l.mic && !l.nudge)}</div>
     <div class="live-head">${heading(l.direction, l.directionChanged, l.directionFrom)}</div>
@@ -460,10 +461,16 @@ function ensureCopilot() {
 function metCard(m) {
   const people = m.people.map((p) => `<span class="chip chip--person">${esc(p)}</span>`).join('');
   const topics = m.topics.map((t) => `<span class="chip chip--topic">${esc(t)}</span>`).join('');
-  const tags = (people || topics) ? `<div class="met-tags">${people}${topics}</div>` : '';
+  // deck Wall: person chips on one row, topic chips on the next.
+  const tags = (people || topics)
+    ? `${people ? `<div class="met-tags pchips">${people}</div>` : ''}${topics ? `<div class="met-tags tchips">${topics}</div>` : ''}`
+    : '';
+  // deck Verdict: when the backend adjudicated this conversation, the courtroom card rides under the
+  // card (purely additive; renders nothing when there is no verdict).
+  const verdict = verdictCard(m.verdict);
   return `<div class="met met--card" data-action="openConvo" data-user="${esc(m.userId)}" data-ts="${m.ts}">
     <div class="met-top"><span class="met-rec">${esc(m.recorder)}</span><span class="met-date">${esc(fmtDate(m.ts))}</span></div>
-    ${m.summary ? `<div class="met-sum">${esc(m.summary)}</div>` : ''}${tags}</div>`;
+    ${m.summary ? `<div class="met-sum">${esc(m.summary)}</div>` : ''}${tags}${verdict ? `<div style="margin-top:11px">${verdict}</div>` : ''}</div>`;
 }
 
 // One message in the ask-the-knowledgebase chat: a question, a grounded answer (sources + scope
@@ -561,6 +568,7 @@ function rowToMet(r) {
     people,
     topics: Array.isArray(a.topics) ? a.topics.slice(0, 4) : [],
     summary: a.summary || a.preview || '',
+    verdict: a.verdict || null,
     shared: r.shared,
   };
 }
@@ -594,9 +602,10 @@ function followupHtml() {
       <div class="field"><div class="field-label">To</div><input class="input" value="${esc((d.name || 'them').toLowerCase().replace(/\s+/g, '.'))}@example.com"/></div>
       <div class="field"><div class="field-label">Subject</div><input id="fu-subject" class="input" value="${esc(subject)}"/></div>
       <div class="field"><div class="field-label">Body</div><textarea id="fu-body" class="input input--area input--multi" style="min-height:200px">${esc(body)}</textarea></div>
-      ${cites ? `<div><div class="kicker" style="margin-bottom:6px">SOURCES IN THIS DRAFT</div>${cites}</div>` : ''}
+      ${cites ? `<div class="card cites"><div class="card-head"><span class="kicker">GROUNDED IN THE CALL</span><span class="tag green">cited</span></div>${cites}</div>` : ''}
       <div class="row" style="gap:10px"><button class="btn btn--primary grow" data-action="copyDraft">${Ic.copy({})} ${f.copied ? 'Copied' : 'Copy'}</button>
         <button class="btn btn--ghost" data-action="openMail">${Ic.send({})} Open in email</button></div>
+      <div class="foot">drafted by Opus &middot; <b>nothing sends</b> - you copy it or open your mail app</div>
       ${honesty('followup', 'margin-bottom:4px')}</div>${tabBar('live')}</div>`;
 }
 async function loadFollowup() {

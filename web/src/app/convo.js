@@ -118,6 +118,10 @@ export function transcriptContent(ev, userId) {
 
   const cvHead = `<div class="cv-head">${metaLine}${summaryBlock}${topicChips}${peopleChips}</div>`;
 
+  // Courtroom verdict (analyze.js output). Only renders when the backend supplies a verdict object;
+  // absent on conversations that have not been adjudicated, so nothing shows for those.
+  const verdictBlock = verdictCard(analysis.verdict);
+
   // Thread block.
   let thread;
   const turns = parseTurns(text);
@@ -146,7 +150,31 @@ export function transcriptContent(ev, userId) {
     thread = `<div class="cv-thread">${turnHtml}</div>`;
   }
 
-  return `${cvHead}${thread}`;
+  return `${cvHead}${verdictBlock}${thread}`;
+}
+
+// Courtroom verdict card (deck Verdict). Mirrors analyze.js output:
+// { caseName?, openCase, evidence[], verdict, confidence, gotcha }.
+// Returns '' when there is no verdict so it never shows an empty shell.
+export function verdictCard(v) {
+  if (!v || typeof v !== 'object') return '';
+  const open = v.openCase || v.case || v.question || '';
+  const call = v.verdict || v.call || '';
+  if (!open && !call) return '';
+  const ev = Array.isArray(v.evidence) ? v.evidence : [];
+  const caseName = (v.caseName || v.title || 'THE PEOPLE v. "NEXT QUARTER"').toUpperCase();
+  const conf = (typeof v.confidence === 'number') ? v.confidence.toFixed(2) : (v.confidence || '');
+  const evHtml = ev.map((e) => `<div class="ev-line">${esc(String(e).replace(/^[""]|[""]$/g, ''))}</div>`).join('');
+  return `<div class="verdict">
+    <div class="verdict-h"><span class="gavel">&#9878;</span> ${esc(caseName)}</div>
+    ${open ? `<div class="verdict-case">${esc(open)}</div>` : ''}
+    ${evHtml ? `<div class="verdict-ev">${evHtml}</div>` : ''}
+    ${(call || conf) ? `<div class="verdict-row">
+      ${call ? `<span class="verdict-call">${esc(call)}</span>` : '<span></span>'}
+      ${conf ? `<span class="verdict-conf">confidence ${esc(String(conf))}</span>` : ''}
+    </div>` : ''}
+    ${v.gotcha ? `<div class="verdict-gotcha">${esc(String(v.gotcha).replace(/^[""]|[""]$/g, ''))}</div>` : ''}
+  </div>`;
 }
 
 // ---- Async mount (fetch + re-render) ----
