@@ -121,7 +121,8 @@ async function scoutByName(person, exaKey) {
     company: extractCompany(r),
     location: extractLocation(r),
     url: r.url || '',
-    snippet: firstHighlight(r) || (r.summary || '').slice(0, 200),
+    image: r.image || (r.favicon || ''),       // profile photo if Exa returned one
+    snippet: (firstHighlight(r) || r.summary || '').slice(0, 280),
   }));
   return { candidates };
 }

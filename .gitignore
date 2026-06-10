@@ -37,3 +37,4 @@ web/public/config.js
 
 # session scratch PRDs (Algorithm WORK dir written to cwd)
 MEMORY/
+infra/cdk-outputs.json

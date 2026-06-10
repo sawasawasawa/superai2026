@@ -5,6 +5,11 @@
 // Backend HTTP API base URL (HttpApiUrl stack output).
 window.BUAYA_API = "https://xxxx.execute-api.us-west-2.amazonaws.com";
 
+// WebSocket API base URL (WsApiUrl stack output), used by the live copilot panel.
+// Format: wss://<wsApiId>.execute-api.us-west-2.amazonaws.com/prod
+// Leave empty to run the product app with the live panel in flagged-stub mode.
+window.BUAYA_WS = "";
+
 // S3 recordings bucket (RecordingsBucket stack output). Empty = no audio upload / no async pass.
 window.BUAYA_BUCKET = "";
 
