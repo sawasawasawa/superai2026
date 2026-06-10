@@ -1,11 +1,11 @@
-# BUAYA — CDK Stack Architecture
+# Relevnt — CDK Stack Architecture
 
 Auto-derived from `lib/buaya-stack.ts`, cross-checked against the synthesized
 `cdk.out/BuayaStack.template.json`. Region `us-west-2`. Stack id `BuayaStack`.
 
 ## AWS services in use
 
-| Service | In the stack | What it does for BUAYA |
+| Service | In the stack | What it does for Relevnt |
 |---|---|---|
 | **API Gateway v2 — WebSocket** | 1 API (`BuayaWs`), stage `prod`, 3 routes | Transcript in + verdict push back to the client. Routes: `$connect`, `$disconnect`, `$default`. |
 | **API Gateway v2 — HTTP** | 1 API (`BuayaHttp`), CORS `*`, 7 routes | Blackboard REST. `POST /users`, `POST /events`, `GET /users/{userId}/events`, `GET /search`, `POST /clean`, `GET /browse`, `POST /share`. |
@@ -203,4 +203,57 @@ flowchart TB
   analyzeFn --> bedrock
   analyzeFn --> sExa
   analyzeFn -- "upgrade row in place" --> tEvents
+```
+
+---
+
+## Semantic search + RAG (AWS-native, deployed)
+
+> Status: DEPLOYED. `SemanticFn` (`GET /semantic`) and `AskFn` (`POST /ask`) are live on the stack.
+> They run on the reliable Amazon-native model path (Titan embeddings + Nova generation) because
+> Claude on Bedrock is intermittently denied in this sandbox. `AskFn` adds a grounding gate plus
+> widen and salvage fallbacks (see [AGENTIC_ARCHITECTURE.md](../AGENTIC_ARCHITECTURE.md), dimension 6).
+
+### Additive changes
+
+| Thing | Add | Purpose |
+|---|---|---|
+| Data field | `BuayaEvents.embedding` (List<Number>, 512-dim) + `embedModel`, `embeddedAt` | Vector for semantic recall; written by `AnalyzeFn`, backfilled by `SummarizeBackfillFn {mode:"embed"}` |
+| Bedrock model | **Amazon Titan Text Embeddings V2** (`amazon.titan-embed-text-v2:0`) | Reliable Amazon embeddings (not Marketplace), 512-dim normalized |
+| Bedrock model | **Amazon Nova Pro** generation for RAG (pinned, Nova Lite fallback) | Grounded answer over retrieved excerpts |
+| Vector store | **Amazon S3 Vectors** index (cosine, dim 512); fallback = in-Lambda cosine over the DynamoDB `embedding` | kNN retrieval; the cosine fallback needs zero new infra |
+| Guardrail | **Amazon Bedrock Guardrails** contextual grounding policy (optional managed; prompt-level gate ships first) | Drop/flag uncited claims, honesty footer |
+| Lambda | `SemanticFn` (`semantic-search.js`) | `GET /semantic?q=` Titan-embed + kNN, same row shape as `/search` |
+| Lambda | `AskFn` (`ask.js`) | `POST /ask` retrieve top-k then Nova Pro, cited answer + grounding gate |
+| HTTP routes | `GET /search` -> 9 routes total: add `GET /semantic`, `POST /ask` | The second-brain query surface |
+
+### Planned data flow
+
+```mermaid
+%%{init: {"flowchart": {"htmlLabels": true, "curve": "basis"}} }%%
+flowchart LR
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef bed fill:#01A88D,stroke:#063b34,color:#ffffff,stroke-width:2px;
+  classDef data fill:#3334B9,stroke:#1b1b6f,color:#ffffff,stroke-width:2px;
+  classDef neu fill:#FFD9A0,stroke:#B36B00,color:#5e3800,stroke-width:2px,stroke-dasharray:5 3;
+  classDef edge fill:#ffffff,stroke:#232F3E,color:#232F3E,stroke-width:1.5px;
+
+  web2(["Web app (Vercel)"]):::edge
+  analyze2["AnalyzeFn (deployed)"]:::neu
+  titan["Amazon Bedrock<br/>Titan Text Embeddings V2"]:::bed
+  ddb2[("Amazon DynamoDB<br/>BuayaEvents + embedding")]:::data
+  s3v["Amazon S3 Vectors<br/>cosine kNN"]:::aws
+  sem["SemanticFn<br/>GET /semantic"]:::neu
+  ask["AskFn<br/>POST /ask"]:::neu
+  nova["Amazon Bedrock<br/>Nova Pro (grounded gen)"]:::bed
+  guard["Amazon Bedrock Guardrails<br/>grounding gate"]:::bed
+
+  analyze2 --> titan --> ddb2
+  titan --> s3v
+  web2 -- "search" --> sem --> s3v
+  sem -. "fallback cosine" .-> ddb2
+  web2 -- "question" --> ask --> titan
+  ask --> s3v
+  ask --> nova --> guard --> web2
+  sem --> web2
 ```

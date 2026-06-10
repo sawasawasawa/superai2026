@@ -1,4 +1,4 @@
-# BUAYA infra (AWS CDK, TypeScript)
+# Relevnt infra (AWS CDK, TypeScript)
 
 Core-first, deploys end to end with **stubbed agent logic** so the whole pipeline is live on day 1.
 Layer the real intelligence (memory, Bedrock, Exa, Transcribe) into the Lambda stubs after.

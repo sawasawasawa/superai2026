@@ -267,14 +267,19 @@ export class BuayaStack extends cdk.Stack {
     httpApi.addRoutes({ path: '/semantic', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SemanticInt', semanticFn) });
 
     // RAG "ask your conversations": embed the question, retrieve top-k, generate a grounded, cited
-    // answer. Generation is pinned to Amazon Nova Pro (reliable), NOT the flaky Opus default, with
-    // Nova Lite as fallback; Titan v2 handles the embeddings. The grounding gate lives inside ask.js
-    // (drops uncited claims); Amazon Bedrock Guardrails is the managed-version roadmap, not tonight.
+    // answer. Generation is routed through Vercel AI Gateway (a single provider-agnostic endpoint with
+    // built-in failover + spend observability) when AI_GATEWAY_API_KEY is set; if the key is absent or
+    // the Gateway call fails, generation falls back to Amazon Bedrock (Nova Pro, then Nova Lite), so the
+    // answer never hard-fails. Titan v2 handles the embeddings. The grounding gate lives inside ask.js
+    // (drops uncited claims). The Gateway key is supplied at deploy time from the shell env (never
+    // committed); AI_GATEWAY_MODEL is the provider/model id the Gateway routes to.
     const askFn = makeFn('AskFn', 'ask', {
       EVENTS_TABLE: eventsTable.tableName,
       EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
       MODEL_ID: 'us.amazon.nova-pro-v1:0',
       FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
+      AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY || '',
+      AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7',
     }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
     askFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadData(askFn);

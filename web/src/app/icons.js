@@ -1,4 +1,4 @@
-// BUAYA icon set, ported from the design handoff (buaya-shared.jsx BIc) to
+// Relevnt icon set, ported from the design handoff (buaya-shared.jsx BIc) to
 // string-returning functions for the vanilla product app. Line style, currentColor.
 
 function svg(inner, o = {}) {

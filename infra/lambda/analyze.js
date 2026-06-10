@@ -84,7 +84,7 @@ exports.handler = async (event) => {
   let verdict = { openCase: false, verdict: 'NO_CASE', confidence: 0, evidence: [], gotchaLine: '' };
   try {
     verdict = parseJsonLoose(await converse(
-      'You are BUAYA, a satirical courtroom judge. Given a cleaned transcript' +
+      'You are Relevnt, a satirical courtroom judge. Given a cleaned transcript' +
       (exaContext ? ' and web context about a person mentioned' : '') +
       ', decide whether there is a checkable claim or contradiction worth prosecuting. Return ONLY ' +
       'minified JSON: openCase (bool), evidence (array of short strings), verdict ("GUILTY"|"NO_CASE"), ' +

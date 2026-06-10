@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>BUAYA - Architecture, Tracks & Sponsor Map</title>
+<title>Relevnt - Architecture, Tracks & Sponsor Map</title>
 <style>
   :root{
     --aws:#FF9900; --exa:#1F6FEB; --stripe:#635BFF; --vercel:#111111;
@@ -45,9 +45,9 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>BUAYA &mdash; Architecture, Tracks & Sponsor Map</h1>
+  <h1>Relevnt &mdash; Architecture, Tracks & Sponsor Map</h1>
   <p class="sub">A courtroom of autonomous agents that catches contradictions &mdash; in your own words (Personal mode) or across your team's (Team mode). Build anything, but make it agentic.</p>
-  <p class="note" style="margin:0 0 18px"><b>Note:</b> "BUAYA" is just our working codename. The voice persona / mascot (originally a Singlish crocodile) is a <b>placeholder, not finalized</b> &mdash; pick any character you like. The architecture does not depend on it.</p>
+  <p class="note" style="margin:0 0 18px"><b>Note:</b> "Relevnt" is just our working codename. The voice persona / mascot (originally a Singlish crocodile) is a <b>placeholder, not finalized</b> &mdash; pick any character you like. The architecture does not depend on it.</p>
 
   <h2>1. Infrastructure & data flow</h2>
   <div class="legend">
@@ -100,7 +100,7 @@ flowchart LR
     CHARGE["Stripe lie-tax (optional)<br/>penalty charge"]:::stripeopt
   end
   subgraph FE["6 . FRONTEND (Vercel)"]
-    WALL["Daily BUAYA wall + QR<br/>dispute / appeal UI"]:::vercel
+    WALL["Daily Relevnt wall + QR<br/>dispute / appeal UI"]:::vercel
   end
 
   IOS --> TRANS --> ACM
@@ -231,7 +231,7 @@ flowchart LR
     <tr><td><b>Decide first<br/>(open questions)</b></td><td>
       1. Who/what is the <b>character / voice persona</b>? The crocodile is only a placeholder, pick a name, voice, and attitude.<br/>
       2. What is the <b>one demo moment</b> we land on, the single gotcha the room will remember?<br/>
-      3. What is the <b>product name</b>? (BUAYA is just a codename.)<br/>
+      3. What is the <b>product name</b>? (Relevnt is just a codename.)<br/>
       4. Which <b>two lies</b> do we script: one self-contradiction (caught by memory) + one world-falsifiable (caught by Exa)? Write the exact lines.<br/>
       5. What is the <b>3-minute narrative arc</b> (problem &rarr; the agents reason &rarr; the gotcha &rarr; the wall)?<br/>
       6. What is the <b>tone</b>: funny/edgy snitch, or sincere "memory coach" with a playful enforcer? This colours everything.<br/>
@@ -313,7 +313,7 @@ sequenceDiagram
     <tr><th>Sponsor</th><th>Powers</th><th>Prize angle</th></tr>
     <tr><td class="who" style="color:#995c00">AWS (title)</td><td>The whole spine: Transcribe, Bedrock + Claude, AgentCore Memory, S3 Vectors, API Gateway. Deployed app required for Top 5.</td><td><b>Top 5</b> ($25k AWS credits each) + deepest agentic build</td></tr>
     <tr><td class="who" style="color:#1F6FEB">Exa</td><td>Prosecutor's tool to verify world-falsifiable claims against the live web. Load-bearing, not a bolt-on.</td><td><b>Best use of Exa</b> (agent intelligence / real-time data)</td></tr>
-    <tr><td class="who">Vercel</td><td>The Daily Buaya wall + dispute UI + realtime client. Deployed frontend required for Top 5.</td><td>Top 5 requirement ($1.5k v0 credits)</td></tr>
+    <tr><td class="who">Vercel</td><td>The Daily Relevnt wall + dispute UI + realtime client. Deployed frontend required for Top 5.</td><td>Top 5 requirement ($1.5k v0 credits)</td></tr>
     <tr><td class="who" style="color:#8e88ff">Stripe</td><td><i>Optional.</i> If you build the Bailiff's lie-tax: a real charge + webhook on conviction. Novel monetization + viral loop.</td><td><b>Best use of Stripe</b> &mdash; only if you ship the optional integration</td></tr>
     <tr><td class="who" style="color:#777">Razer</td><td>Hardware partner. The pendant is now a <b>Product-track design deliverable</b> (render/concept), not functional hardware required this weekend.</td><td>Gift bags to Top 5, no prize track</td></tr>
   </table>

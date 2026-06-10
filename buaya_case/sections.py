@@ -45,7 +45,7 @@ ax.set_title("Section Y=0  (width × height)\nside button windows left+right")
 ax.set_xlabel("X  width [mm]"); ax.set_ylabel("Z  height [mm]")
 ax.legend(loc="upper right", fontsize=8); ax.set_aspect("equal"); ax.grid(alpha=.2)
 
-fig.suptitle("BUAYA case — fit check (yellow = the transmitter)", weight="bold")
+fig.suptitle("Relevnt case — fit check (yellow = the transmitter)", weight="bold")
 fig.tight_layout()
 fig.savefig("buaya_case/BUAYA_fit_section.png", dpi=140, bbox_inches="tight")
 print("wrote buaya_case/BUAYA_fit_section.png")

@@ -1,6 +1,6 @@
-# 🐊 BUAYA — cute crocodile case for the DJI Mic Mini  (v2: top-load + clip-latch)
+# 🐊 Relevnt — cute crocodile case for the DJI Mic Mini  (v2: top-load + clip-latch)
 
-A 3D-printable mascot case that turns the **DJI Mic Mini transmitter** into the BUAYA
+A 3D-printable mascot case that turns the **DJI Mic Mini transmitter** into the Relevnt
 pendant. Parametric (Python + trimesh CSG), watertight, single piece, print-ready.
 
 ![preview](BUAYA_preview.png)

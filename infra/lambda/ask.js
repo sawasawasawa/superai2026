@@ -7,6 +7,12 @@ const br = new BedrockRuntimeClient({});
 const EMBED_MODEL = process.env.EMBED_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const MODEL = process.env.MODEL_ID || 'us.amazon.nova-pro-v1:0';        // generation pinned to reliable Nova
 const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
+// Vercel AI Gateway: a single provider-agnostic endpoint (OpenAI-compatible) with built-in failover
+// + spend observability. When AI_GATEWAY_API_KEY is set, the KB answer is generated through it; if the
+// key is absent or the call fails, generation falls back to Bedrock below.
+const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
+const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || '';
+const GATEWAY_MODEL = process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7';
 
 // userId -> the teammate's real name (the person who recorded the conversation).
 const TEAM = { buaya: 'Mateusz', megan: 'Megan', stephane: 'Stephane', kuan: 'Kuan' };
@@ -21,7 +27,25 @@ async function embed(text) {
   }));
   return JSON.parse(Buffer.from(r.body).toString()).embedding;
 }
+// Generation through Vercel AI Gateway (OpenAI-compatible chat completions). Returns the answer text,
+// or throws so converse() can fall back to Bedrock.
+async function converseViaGateway(prompt, maxTokens) {
+  const r = await fetch(GATEWAY_URL, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${GATEWAY_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ model: GATEWAY_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.1, max_tokens: maxTokens || 900, stream: false }),
+  });
+  if (!r.ok) throw new Error(`gateway HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
+  const j = await r.json();
+  return ((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || '').trim();
+}
 async function converse(prompt, maxTokens) {
+  // Vercel AI Gateway first (the team's KB answer is generated through the Gateway); Bedrock is the
+  // automatic fallback when the key is absent or the Gateway call fails.
+  if (GATEWAY_KEY) {
+    try { const t = await converseViaGateway(prompt, maxTokens); if (t) return t; console.warn('gateway returned empty, falling back to bedrock'); }
+    catch (e) { console.warn('gateway gen failed, falling back to bedrock', e && e.message); }
+  }
   const mk = (m) => new ConverseCommand({ modelId: m, messages: [{ role: 'user', content: [{ text: prompt }] }], inferenceConfig: { maxTokens: maxTokens || 900, temperature: 0.1 } });
   let r; try { r = await sendWithRetry(mk(MODEL)); } catch (e) { console.warn('primary gen failed, falling back', e && e.name); r = await sendWithRetry(mk(FALLBACK)); }
   return (r.output.message.content || []).map((c) => c.text || '').join('').trim();

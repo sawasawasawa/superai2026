@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Shaded multi-view preview of the BUAYA case STL (headless)."""
+"""Shaded multi-view preview of the Relevnt case STL (headless)."""
 import sys
 import numpy as np
 import trimesh
@@ -37,7 +37,7 @@ for i, (name, elev, azim, light) in enumerate(views):
     ax.view_init(elev=elev, azim=azim)
     ax.set_title(name, fontsize=12, weight="bold")
     ax.set_axis_off()
-fig.suptitle("BUAYA — DJI Mic Mini cute crocodile case", fontsize=13, weight="bold")
+fig.suptitle("Relevnt — DJI Mic Mini cute crocodile case", fontsize=13, weight="bold")
 fig.tight_layout()
 fig.savefig(out, dpi=140, bbox_inches="tight")
 print("wrote", out)
