@@ -7,14 +7,14 @@ const MAX = 5000; // safety cap
 // GET /browse?userId=optional -> ALL recordings (paginated), optionally filtered by author.
 // Returns a LIGHT projection only: the list view needs ids, KB status, and the precomputed
 // analysis fields (summary, topics, words, preview). We deliberately do NOT return the full
-// `text`/`liveText` (KBs per row) or the heavy analysis sub-objects (claims/exa/verdict),
+// `text`/`liveText` (KBs per row) or the heavy analysis sub-objects (claims/exa),
 // so the page loads fast even with thousands of rows.
 const PROJECTION = 'userId, ts, #t, #s, #d, #a.summary, #a.topics, #a.words, #a.preview';
 const NAMES = { '#t': 'type', '#s': 'shared', '#a': 'analysis', '#d': 'durationMs' };
 
-// The Wall's "people you met" + "shared truth" needs a bit more: who was named and the
-// courtroom verdict (the record). Opt in with ?include=analysis so the default list stays light.
-const PROJECTION_FULL = PROJECTION + ', #a.people, #a.verdict, #a.claims';
+// The Wall's "people you met" view needs a bit more: who was named and what was claimed.
+// Opt in with ?include=analysis so the default list stays light.
+const PROJECTION_FULL = PROJECTION + ', #a.people, #a.claims';
 
 exports.handler = async (event) => {
   const userId = event.queryStringParameters && event.queryStringParameters.userId;
