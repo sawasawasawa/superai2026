@@ -42,7 +42,7 @@ Why a fleet rather than one big agent: each conversation stage has a different g
 | **API Gateway v2 WebSocket** | Live Copilot, push | Real-time tick in and nudge out during a conversation |
 | **API Gateway v2 HTTP** | the web app | REST surface: `/prep`, `/me`, `/browse`, `/event`, `/ask`, `/semantic`, `/follow-up`, and more |
 | **Amazon EventBridge** | the async pipeline | Fire AnalyzeFn when a Transcribe batch job completes |
-| **AWS Secrets Manager** | Scout, AnalyzeFn | Exa, Stripe (reserved) keys |
+| **AWS Secrets Manager** | Scout, AnalyzeFn | Exa API key |
 
 ## 4. Orchestration: how do the agents coordinate?
 
@@ -78,4 +78,4 @@ Failure handling is the most engineered part of the system, because the demo dat
 
 ## What is genuinely autonomous vs. assisted
 
-To keep this honest: the strongest autonomy is in **Scout** (path selection and disambiguation), **Live Copilot** (the silence-by-default nudge decision), and **Ask** (window detection, retrieval routing, and the grounding gate with its widen/salvage recovery). The post-call analysis is a single powerful agent step rather than a multi-agent negotiation. The Stripe beat is reserved, not live. The human approves every outbound action.
+To keep this honest: the strongest autonomy is in **Scout** (path selection and disambiguation), **Live Copilot** (the silence-by-default nudge decision), and **Ask** (window detection, retrieval routing, and the grounding gate with its widen/salvage recovery). The post-call analysis is a single powerful agent step rather than a multi-agent negotiation. The human approves every outbound action.
