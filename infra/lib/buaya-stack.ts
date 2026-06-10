@@ -56,6 +56,15 @@ export class BuayaStack extends cdk.Stack {
       resources: ['*'], // narrow to specific model ARNs once chosen
     });
 
+    // --- Bedrock model routing (demo-safe for tomorrow) ---
+    // Claude 4.6 is frontier but its Marketplace subscription is intermittently DENIED in this
+    // sandbox, so it is kept OUT of the hot path (Claude-primary would add ~10s of retry latency
+    // when its window is shut). Converse is model-agnostic; every handler also falls back to Nova
+    // Lite. Flip a MODEL_ID back to 'us.anthropic.claude-opus-4-6-v1' post-demo for max quality.
+    const M_MAVERICK = 'us.meta.llama4-maverick-17b-instruct-v1:0'; // chat / synthesis / rewriting (fast, huge context)
+    const M_NOVAPRO = 'us.amazon.nova-pro-v1:0';                    // structured output / RAG / agents (consistent)
+    const M_NOVALITE = 'us.amazon.nova-lite-v1:0';                  // always-on fallback
+
     // Plain JS handlers shipped as a directory asset (no bundling). The AWS SDK v3 is
     // already in the Node 20 runtime, so the handlers need zero dependencies bundled.
     const lambdaDir = path.join(__dirname, '..', 'lambda');
@@ -282,7 +291,8 @@ export class BuayaStack extends cdk.Stack {
     // Cleanup agent: Claude on Bedrock turns a noisy conference transcript into a clean one.
     const cleanFn = makeFn('CleanFn', 'clean-transcript', {
       EVENTS_TABLE: eventsTable.tableName,
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      MODEL_ID: M_MAVERICK, // transcript rewriting = synthesis
+      FALLBACK_MODEL_ID: M_NOVALITE,
     }, { timeout: cdk.Duration.seconds(90) });
     cleanFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantWriteData(cleanFn);
@@ -302,9 +312,8 @@ export class BuayaStack extends cdk.Stack {
     // participant CLI role is denied Bedrock; the Lambda role carries the bedrockInvoke grant.
     const summarizeBackfillFn = makeFn('SummarizeBackfillFn', 'summarize-backfill', {
       EVENTS_TABLE: eventsTable.tableName,
-      // Opus 4.6 is the enabled, invokable Claude model in this account right now. Sonnet 4.6
-      // currently returns "Marketplace subscription still processing"; Opus 4.6 works.
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      MODEL_ID: M_NOVAPRO, // summary/topics/diarize/names = structured JSON
+      FALLBACK_MODEL_ID: M_NOVALITE,
     }, { timeout: cdk.Duration.minutes(5) });
     summarizeBackfillFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadWriteData(summarizeBackfillFn);
@@ -352,7 +361,8 @@ export class BuayaStack extends cdk.Stack {
       {
         EVENTS_TABLE: eventsTable.tableName,
         RECORDINGS_BUCKET: recordings.bucketName,
-        MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+        MODEL_ID: M_NOVAPRO, // clean + structured analysis on the batch transcript
+        FALLBACK_MODEL_ID: M_NOVALITE,
         // Amazon Titan Text Embeddings V2: reliable (Amazon model, not Marketplace).
         // analyze.js embeds each row best-effort so /semantic and /ask can do kNN.
         EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
@@ -383,7 +393,7 @@ export class BuayaStack extends cdk.Stack {
     const enrichFn = makeFn(
       'EnrichEventsFn',
       'enrich-events',
-      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: 'us.anthropic.claude-opus-4-6-v1' },
+      { EVENTS_TABLE: eventsTable.tableName, MODEL_ID: M_NOVAPRO, FALLBACK_MODEL_ID: M_NOVALITE }, // Copilot enrichment = structured
       { timeout: cdk.Duration.minutes(5), memorySize: 512 },
     );
     enrichFn.addToRolePolicy(bedrockInvoke);
