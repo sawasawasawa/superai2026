@@ -1,6 +1,6 @@
 # Relevnt: product and UX design
 
-The product is a wearable second brain for real conversations. You clip on a mic (a 3D printed crocodile pendant holding a DJI Mic Mini), talk to someone, and Relevnt transcribes the conversation live, then organizes it into who you met, what matters, the follow-up to send, and a courtroom style verdict on the talk. The operator is a founder working a conference floor who wants the machine to handle the memory and the follow through so they can close deals.
+The product is a wearable second brain for real conversations. You clip on a mic, talk to someone, and Relevnt transcribes the conversation live, then organizes it into who you met, what matters, the follow-up to send, and a courtroom style verdict on the talk. The operator is a founder working a conference floor who wants the machine to handle the memory and the follow through so they can close deals.
 
 The app is organized around a simple three way top level navigation, matching the conversation loop in the [README](../README.md).
 

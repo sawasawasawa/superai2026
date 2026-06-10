@@ -1,4 +1,4 @@
-# CAD virtualenv (222MB — recreate locally, see buaya_case/README.md)
+# CAD virtualenv (local only, not used by the app)
 .venv-cad/
 
 # Python
