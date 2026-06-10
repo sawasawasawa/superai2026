@@ -30,6 +30,9 @@ export class BuayaStack extends cdk.Stack {
 
     // --- Secrets (created empty; set the values once with `aws secretsmanager put-secret-value`) ---
     const exaSecret = new secretsmanager.Secret(this, 'ExaApiKey', { secretName: 'buaya/exa-api-key' });
+    // Vercel AI Gateway key for /ask generation. Value set out of band with `aws secretsmanager
+    // put-secret-value --secret-id buaya/ai-gateway-key`, so the key never lives in source or env.
+    const aiGatewaySecret = new secretsmanager.Secret(this, 'AiGatewayKey', { secretName: 'buaya/ai-gateway-key' });
     // Stripe is reserved (a future "lie-tax" beat). Secret is created so it can be wired later without a redeploy churn.
     new secretsmanager.Secret(this, 'StripeApiKey', { secretName: 'buaya/stripe-api-key' });
 
@@ -220,21 +223,23 @@ export class BuayaStack extends cdk.Stack {
 
     // RAG "ask your conversations": embed the question, retrieve top-k, generate a grounded, cited
     // answer. Generation is routed through Vercel AI Gateway (a single provider-agnostic endpoint with
-    // built-in failover + spend observability) when AI_GATEWAY_API_KEY is set; if the key is absent or
+    // built-in failover + spend observability) when the Gateway key is present; if the key is absent or
     // the Gateway call fails, generation falls back to Amazon Bedrock (Nova Pro, then Nova Lite), so the
     // answer never hard-fails. Titan v2 handles the embeddings. The grounding gate lives inside ask.js
-    // (drops uncited claims). The Gateway key is supplied at deploy time from the shell env (never
-    // committed); AI_GATEWAY_MODEL is the provider/model id the Gateway routes to.
+    // (drops uncited claims). The Gateway key is read at runtime from Secrets Manager via
+    // AI_GATEWAY_SECRET_ARN (never a plaintext env var or in source); AI_GATEWAY_MODEL is the
+    // provider/model id the Gateway routes to.
     const askFn = makeFn('AskFn', 'ask', {
       EVENTS_TABLE: eventsTable.tableName,
       EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
       MODEL_ID: 'us.amazon.nova-pro-v1:0',
       FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
-      AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY || '',
+      AI_GATEWAY_SECRET_ARN: aiGatewaySecret.secretArn,
       AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7',
     }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
     askFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadData(askFn);
+    aiGatewaySecret.grantRead(askFn);
     httpApi.addRoutes({ path: '/ask', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('AskInt', askFn) });
 
     // Conversation prep: Scout + Brief + editable checklist, all in one Lambda.
