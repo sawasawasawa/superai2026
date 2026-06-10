@@ -22,6 +22,7 @@ Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands)
 | **Agentic Architecture Disclosure** | [AGENTIC_ARCHITECTURE.md](./AGENTIC_ARCHITECTURE.md) (judging dimensions 1 to 6) |
 | **Product and UX design** | [docs/DESIGN.md](./docs/DESIGN.md) |
 | **Backend architecture** | [infra/ARCHITECTURE.md](./infra/ARCHITECTURE.md) |
+| **Stack / deployment diagram** | [docs/STACK.md](./docs/STACK.md) (Vercel edge + AWS BuayaStack + AI Gateway) |
 
 **Access:** the live app is gated by HTTP Basic Auth for the team. Demo credentials are provided in the DoraHacks submission notes. The source repository is public, so judges can review all code, infrastructure, and architecture without credentials.
 
