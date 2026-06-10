@@ -49,12 +49,18 @@ export function tabBar(active, recording = false) {
   </div>`;
 }
 
-// App bar: serif title + right slot (defaults to the user id chip).
+// App bar: relevnt wordmark (top-left) + an optional uppercase kicker + a big descriptive title,
+// mirroring the deck's ph-head. Right slot: opts.meta (mono caption) > opts.right > the user id chip.
 export function appBar(title, opts = {}) {
-  const right = opts.right
-    ? opts.right
-    : `<div class="appbar-id"><span class="id-avatar">${(opts.id || 'K')[0].toUpperCase()}</span>${opts.id || 'kuan'}</div>`;
-  return `<div class="appbar"><div class="appbar-l"><span class="appbar-logo">relevnt</span><div class="appbar-title">${title}</div></div>${right}</div>`;
+  const right = opts.meta
+    ? `<div class="appbar-meta">${opts.meta}</div>`
+    : opts.right
+      ? opts.right
+      : `<div class="appbar-id"><span class="id-avatar">${(opts.id || 'K')[0].toUpperCase()}</span>${opts.id || 'kuan'}</div>`;
+  const kick = opts.kick
+    ? `<div class="appbar-kick">${opts.back ? '<span class="appbar-back">‹</span>' : ''}${opts.kick}</div>`
+    : '';
+  return `<div class="appbar"><div class="appbar-l"><span class="appbar-logo">relevnt</span>${kick}<div class="appbar-title">${title}</div></div>${right}</div>`;
 }
 
 // Honesty / consent microcopy. Disabled per user request (removed from the UI).
