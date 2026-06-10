@@ -279,7 +279,7 @@ export class BuayaStack extends cdk.Stack {
     // --- Recordings + async re-transcription/analysis (upgrade the live transcript in place) ---
     // The browser uploads the raw WAV to recordings/{userId}/{sessionTs}.wav. An ObjectCreated
     // event kicks a Transcribe BATCH job (more accurate than the live stream, with speaker
-    // labels). On COMPLETED, AnalyzeFn cleans + analyzes (enrichment + courtroom verdict) and
+    // labels). On COMPLETED, AnalyzeFn cleans + analyzes (enrichment + Exa people search) and
     // upserts the SAME BuayaEvents row (userId, sessionTs): text -> batch transcript, liveText
     // preserved, analysis attached, status="analyzed". sessionTs is the join key end to end.
     const recordings = new s3.Bucket(this, 'Recordings', {

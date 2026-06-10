@@ -6,13 +6,12 @@ Layer the real intelligence (memory, Bedrock, Exa, Transcribe) into the Lambda s
 ## What's in this stack (all stable `aws-cdk-lib` constructs)
 
 ```
-iPhone app / wall  --WebSocket-->  Ingest Lambda  --start-->  Step Functions "courtroom"
-                                                               Watcher -> Choice -> Prosecutor -> Judge -> Push
-Push Lambda  --@connections-->  back to the client (verdict)
-DynamoDB: connectionId -> userId   |   Secrets: Exa / ElevenLabs / Stripe   |   IAM: bedrock:Invoke*
+Web / wall  --WebSocket-->  live transcript tick in during a conversation
+Browser stop()  --(WAV)-->  S3  -->  TranscribeBatchFn  -->  EventBridge  -->  AnalyzeFn (clean + enrich)
+DynamoDB: connectionId -> userId   |   Secrets: Exa / Stripe   |   IAM: bedrock:Invoke*
 ```
 
-The Step Functions graph IS the orchestration visual for the agentic-architecture disclosure.
+The post-call analysis runs in a single Lambda, `AnalyzeFn`.
 
 ## One-time setup
 
@@ -38,22 +37,18 @@ npx cdk destroy                     # clean teardown of the whole stack
 After deploy, set the secret values:
 
 ```bash
-aws secretsmanager put-secret-value --secret-id buaya/exa-api-key        --secret-string 'EXA_KEY'
-aws secretsmanager put-secret-value --secret-id buaya/elevenlabs-api-key --secret-string 'ELEVENLABS_KEY'
+aws secretsmanager put-secret-value --secret-id buaya/exa-api-key --secret-string 'EXA_KEY'
 ```
 
-The stack outputs `WebSocketUrl` (`wss://...`). Connect the iPhone app / wall there and send
-`{"transcript":"I was at the gym this morning"}` on the default route; the verdict comes back on the socket.
+The stack outputs `WebSocketUrl` (`wss://...`). Connect the web client / wall there to stream the
+live transcript during a conversation.
 
-## Where to add the real logic (the only files you edit)
+## Where the real logic lives
 
-| File | Stub today | Make it real |
-|------|------------|--------------|
-| `lambda/watcher.ts` | opens a case on any text | Claude Haiku gate over transcript + memory recall |
-| `lambda/prosecutor.ts` | canned evidence + 0.86 | S3 Vectors / AgentCore Memory recall + Exa fact-check |
-| `lambda/judge.ts` | threshold verdict | Claude (Bedrock) verdict + line, then ElevenLabs / Nova Sonic audio |
-| `lambda/ingest.ts` | starts the state machine | (usually unchanged) |
-| `lambda/push.ts` | posts verdict to socket | (usually unchanged) |
+The post-call analysis is one Lambda: `lambda/analyze.js` (`AnalyzeFn`) cleans the batch transcript,
+enriches it, and runs an Exa people search. The live transcript path runs over the WebSocket; the
+higher-accuracy async pass runs over S3 -> `TranscribeBatchFn` -> EventBridge -> `AnalyzeFn`
+(see `ARCHITECTURE.md`).
 
 ## Layered next (not in core, see the architecture diagram)
 
@@ -62,12 +57,12 @@ The stack outputs `WebSocketUrl` (`wss://...`). Connect the iPhone app / wall th
   events table + direct S3 Vectors SDK calls (no construct dependency).
 - **Transcribe streaming:** no CDK resource. Grant `transcribe:StartStreamTranscription` to the
   client's role and stream from the iPhone app via a presigned URL.
-- **Optional Bailiff -> Stripe lie-tax:** add a Bailiff Lambda after Judge that reads
-  `buaya/stripe-api-key` and charges. Skipping it forgoes the "Best use of Stripe" prize track.
+- **Optional Stripe (reserved):** a paid action wired after `AnalyzeFn` lands, reading
+  `buaya/stripe-api-key`. Skipping it forgoes the "Best use of Stripe" prize track.
 
 ## Tracks
 
 - **Infra (Mateusz):** this repo.
 - **App (Kuan):** iPhone capture app + Vercel wall; connect to `WebSocketUrl`.
-- **Product (Megan + Stephane):** pendant design + the .keynote demo (record the Step Functions
-  graph firing) + the agentic-architecture disclosure.
+- **Product (Megan + Stephane):** pendant design + the .keynote demo (record the live transcribe +
+  analysis flow) + the agentic-architecture disclosure.

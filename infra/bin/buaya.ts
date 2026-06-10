@@ -12,5 +12,5 @@ new BuayaStack(app, 'BuayaStack', {
     // (all Claude models + Nova Sonic + S3 Vectors + AgentCore in-region).
     region: 'us-west-2',
   },
-  description: 'BUAYA core-first stack: WebSocket ingest + Step Functions courtroom + realtime push',
+  description: 'Relevnt core stack: live Copilot WebSocket + async transcribe/analyze pipeline + knowledgebase API',
 });

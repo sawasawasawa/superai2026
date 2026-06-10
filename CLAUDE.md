@@ -14,7 +14,7 @@ The product was prototyped under the codename `buaya` (crocodile). User-facing n
 
 - CloudFormation stack `BuayaStack`; constructs `BuayaWs`, `BuayaHttp`, `BuayaUsers`, `BuayaEvents`, `BuayaPrep`.
 - Files `infra/lib/buaya-stack.ts`, `infra/bin/buaya.ts`, and the `infra/cdk.json` path to them.
-- Secret paths `buaya/exa-api-key`, `buaya/elevenlabs-api-key`, `buaya/stripe-api-key`.
+- Secret paths `buaya/exa-api-key`, `buaya/stripe-api-key`.
 - Frontend config globals `window.BUAYA_API` / `BUAYA_WS` / `BUAYA_BUCKET` / `BUAYA_CREDS` / `BUAYA_USERS` (the contract with the deployed `config.js`), the `buaya_user` cookie, the `buaya_outbox` key, and the `userId: 'buaya'` data key (this is Mateusz's recorder id, tied to existing DynamoDB rows).
 - The `web/public/buaya.css` filename and the diagram/asset filenames under `docs/`.
 
@@ -47,9 +47,9 @@ Use the `superai2026` AWS profile; the default profile is a different account an
 
 ## Honesty guardrails (keep claims grounded)
 
-- The Step Functions courtroom (Watcher/Prosecutor/Judge) is orchestration scaffolding; the real analysis and verdict run in one Lambda, `AnalyzeFn`. Do not claim an autonomous multi-agent courtroom.
+- The post-call analysis runs in one Lambda, `AnalyzeFn`. Do not claim an autonomous multi-agent pipeline.
 - Relevnt does not learn or self improve between runs.
-- ElevenLabs (spoken verdict) and Stripe (charge on a guilty verdict) are reserved: secret slots and UI affordances exist, the calls are not wired.
+- Stripe is reserved (a future paid-action beat): the secret slot exists, the calls are not wired.
 - Bedrock Claude is intermittently denied in the sandbox; the RAG path runs on Titan embeddings + Nova generation with model fallbacks throughout.
 
 ## Conventions

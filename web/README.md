@@ -45,5 +45,5 @@ vercel env rm BUAYA_PASSWORD production && vercel env add BUAYA_PASSWORD product
 - Temp creds expire in a few hours. When the stream starts 403-ing: update `public/config.js`
   and `vercel deploy --prod`. Clean upgrade: a Cognito unauth pool (short-lived creds, no secrets
   in the client).
-- This page only shows the stream. To also STORE audio + feed the courtroom, tee the PCM to the
-  deployed WebSocket / S3 (scaffolded in `infra/`).
+- This page only shows the stream. To also STORE audio + feed the analysis and knowledgebase, tee
+  the PCM to the deployed WebSocket / S3, which drives the async transcribe and analyze pipeline.
