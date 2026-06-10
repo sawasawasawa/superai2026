@@ -54,7 +54,7 @@ export function appBar(title, opts = {}) {
   const right = opts.right
     ? opts.right
     : `<div class="appbar-id"><span class="id-avatar">${(opts.id || 'K')[0].toUpperCase()}</span>${opts.id || 'kuan'}</div>`;
-  return `<div class="appbar"><div class="appbar-title">${title}</div>${right}</div>`;
+  return `<div class="appbar"><div class="appbar-l"><span class="appbar-logo">relevnt</span><div class="appbar-title">${title}</div></div>${right}</div>`;
 }
 
 // Honesty / consent microcopy. Disabled per user request (removed from the UI).

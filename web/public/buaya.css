@@ -92,6 +92,12 @@
   align-items: flex-end;
   justify-content: space-between;
 }
+.appbar-l { display: flex; flex-direction: column; min-width: 0; }
+.appbar-logo {
+  font-family: var(--sans);
+  font-size: 15px; font-weight: 800; letter-spacing: -0.3px;
+  color: var(--ac); line-height: 1; margin-bottom: 3px;
+}
 .appbar-title {
   font-family: var(--sans);
   font-weight: 750;
