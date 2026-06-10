@@ -2,7 +2,7 @@
 
 **A wearable second brain for real conversations.**
 
-Clip on a mic, talk to someone, and Relevnt does the remembering and the follow-through for you. Before a meeting it researches the person and preps you. During, a live copilot keeps you on goal. After, it re-transcribes with speaker labels, extracts who you met and what mattered, drafts the follow-up, delivers a playful courtroom verdict on the talk, and files everything into a shared team knowledgebase that you can simply chat with.
+Clip on a mic, talk to someone, and Relevnt does the remembering and the follow-through for you. Before a meeting it researches the person and preps you. During, a live copilot keeps you on goal. After, it re-transcribes with speaker labels, extracts who you met and what mattered, drafts the follow-up, and files everything into a shared team knowledgebase that you can simply chat with.
 
 Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands). The theme is "build anything, but make it agentic", so this README leads with the agents. The full mandatory disclosure is in **[AGENTIC_ARCHITECTURE.md](./AGENTIC_ARCHITECTURE.md)**.
 
@@ -87,7 +87,7 @@ Full reasoning, autonomy, orchestration, human-in-the-loop, and failure-handling
 
 - **Top 5 Overall.** A real, deployed, working app on AWS and Vercel (this repo).
 - **Best use of Exa.** Exa is the intelligence behind the Prep flow: the Scout agent uses Exa people search and content retrieval to research a person before you meet them, and `AnalyzeFn` uses Exa to enrich the people it extracts from a conversation.
-- **Best use of Stripe.** Reserved and scaffolded (a "pay the fine" beat on a guilty verdict). The secret slot exists in the stack; the charge is not wired. See the honesty notes below.
+- **Best use of Stripe.** Reserved (a future paid-action beat). The secret slot exists in the stack; the charge is not wired. See the honesty notes below.
 
 ## Repository layout
 
@@ -132,13 +132,13 @@ npx cdk deploy                             # full deploy (use --profile for the 
 npx cdk deploy --hotswap                   # code-only Lambda changes in seconds
 ```
 
-One manual step has no CloudFormation resource: enable the Bedrock models once per account (Bedrock console, Model access). Everything else is code. After deploy, set the three Secrets Manager values (`buaya/exa-api-key`, `buaya/elevenlabs-api-key`, `buaya/stripe-api-key`).
+One manual step has no CloudFormation resource: enable the Bedrock models once per account (Bedrock console, Model access). Everything else is code. After deploy, set the two Secrets Manager values (`buaya/exa-api-key`, `buaya/stripe-api-key`).
 
 ## Honesty notes
 
 We keep the claims grounded (the same discipline the Ask agent enforces on itself):
 
-- The Step Functions "courtroom" graph (Watcher, Prosecutor, Judge) exists in the stack as orchestration scaffolding, but the real post-call analysis and verdict run in a single Lambda, `AnalyzeFn`. We do not claim a fully autonomous multi-agent courtroom produces the verdict.
+- The post-call analysis runs in a single Lambda, `AnalyzeFn`, not a multi-agent pipeline.
 - Relevnt does not learn or self improve between runs. There is no online training loop.
-- ElevenLabs (spoken verdict) and Stripe (a charge on a guilty verdict) are reserved: the secret slots and UI affordances exist, but the calls are not wired.
+- Stripe is reserved (a future paid-action beat): the secret slot exists, but the calls are not wired.
 - Bedrock Claude access is intermittent in the hackathon sandbox, so the RAG path runs on the reliable Amazon native models (Titan embeddings + Nova generation) with model fallbacks throughout.

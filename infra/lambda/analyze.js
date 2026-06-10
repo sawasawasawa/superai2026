@@ -30,7 +30,7 @@ async function deriveNames(diarizedText, ownerHint) {
 }
 
 // EventBridge: "Transcribe Job State Change". On COMPLETED we fetch the batch transcript, clean +
-// analyze it (enrichment + courtroom verdict, with an optional Exa people-search), then UPGRADE the
+// analyze it (enrichment + an optional Exa people-search), then UPGRADE the
 // original BuayaEvents row IN PLACE: text -> batch transcript, liveText preserved, analysis attached,
 // status -> "analyzed". The live and async transcripts are matched by (userId, sessionTs).
 exports.handler = async (event) => {
@@ -80,20 +80,7 @@ exports.handler = async (event) => {
   const firstPerson = Array.isArray(enrich.people) ? enrich.people[0] : null;
   const exaContext = firstPerson && exaKey ? await exaPeopleSearch(firstPerson, exaKey) : null;
 
-  // 3) Courtroom verdict (one Claude call). Best-effort; never blocks storing the transcript.
-  let verdict = { openCase: false, verdict: 'NO_CASE', confidence: 0, evidence: [], gotchaLine: '' };
-  try {
-    verdict = parseJsonLoose(await converse(
-      'You are Relevnt, a satirical courtroom judge. Given a cleaned transcript' +
-      (exaContext ? ' and web context about a person mentioned' : '') +
-      ', decide whether there is a checkable claim or contradiction worth prosecuting. Return ONLY ' +
-      'minified JSON: openCase (bool), evidence (array of short strings), verdict ("GUILTY"|"NO_CASE"), ' +
-      'confidence (0..1), gotchaLine (a short in-character one-liner; "" if NO_CASE).\n\nTRANSCRIPT:\n' +
-      cleanText + (exaContext ? '\n\nWEB CONTEXT:\n' + JSON.stringify(exaContext).slice(0, 2500) : ''),
-      1200)) || verdict;
-  } catch (e) { console.error('verdict failed', e && e.name); }
-
-  // 4) Upgrade the original row in place; preserve the live transcript.
+  // 3) Upgrade the original row in place; preserve the live transcript.
   let existing = {};
   try {
     existing = (await ddb.send(new GetCommand({ TableName: process.env.EVENTS_TABLE, Key: { userId, ts: sessionTs } }))).Item || {};
@@ -137,7 +124,6 @@ exports.handler = async (event) => {
       claims: Array.isArray(enrich.claims) ? enrich.claims : [],
       people: Array.isArray(enrich.people) ? enrich.people : [],
       exa: exaContext || undefined,
-      verdict,
     },
     analyzedAt: Date.now(),
     embedding,
@@ -145,7 +131,7 @@ exports.handler = async (event) => {
     embeddedAt: embedding ? Date.now() : undefined,
   };
   await ddb.send(new PutCommand({ TableName: process.env.EVENTS_TABLE, Item: item }));
-  console.log('upgraded row', userId, sessionTs, 'verdict', verdict && verdict.verdict);
+  console.log('upgraded row', userId, sessionTs);
   return { ok: true };
 };
 

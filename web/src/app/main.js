@@ -487,7 +487,7 @@ function wallHtml() {
       </div>${peek}${tabBar('wall')}</div>`;
   }
 
-  // BROWSE: ask box on top, then the redesigned conversation cards, then the shared-truth record.
+  // BROWSE: ask box on top, then the redesigned conversation cards.
   const cards = mets.length ? mets.map(metCard).join('') : '<div class="card" style="padding:14px 15px"><p class="hint" style="margin:0">No conversations in the knowledgebase yet. Record one in the recorder; it auto-transcribes and analyzes into the team KB.</p></div>';
   return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
@@ -495,15 +495,10 @@ function wallHtml() {
       ${w.error ? flag(esc(w.error)) : ''}
       <div class="row between"><div class="kicker">CONVERSATIONS</div><button class="btn btn--sm btn--ghost" data-action="loadWall">${Ic.retry({ w: 13, h: 13 })} Refresh</button></div>
       ${cards}
-      ${(w.records && w.records.length) ? `<div class="kicker" style="margin-top:10px">SHARED TRUTH</div>${w.records.map((rec) => `<div class="card" style="padding:13px 15px;border-left:3px solid var(--red)">
-          <div class="met-date" style="margin:0">${esc(rec.who)}${rec.when ? ' . ' + esc(rec.when) : ''}</div>
-          <div class="summary" style="font-size:14.5px;margin:4px 0">${esc(rec.line)}</div>
-          ${rec.quotes.map((q) => `<div class="quote" style="padding:6px 0">"${esc(q)}"</div>`).join('')}
-        </div>`).join('')}` : ''}
     </div>${peek}${tabBar('wall')}</div>`;
 }
 async function loadWall() {
-  state.wall = { phase: 'loading', people: [], records: [] };
+  state.wall = { phase: 'loading', people: [] };
   if (state.screen === 'wall') render();
   try {
     const data = await api.browse({ include: 'analysis' });
@@ -511,24 +506,11 @@ async function loadWall() {
     state.wall = {
       phase: 'ready',
       people: rows.map(rowToMet).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60),
-      records: rows.map(rowToRecord).filter(Boolean),
     };
   } catch (err) {
-    state.wall = { phase: 'ready', people: [], records: [], error: err.status ? `Could not load the knowledgebase (${err.status}).` : 'Backend not configured. Set BUAYA_API to load the team KB.' };
+    state.wall = { phase: 'ready', people: [], error: err.status ? `Could not load the knowledgebase (${err.status}).` : 'Backend not configured. Set BUAYA_API to load the team KB.' };
   }
   if (state.screen === 'wall') render();
-}
-// A flagged courtroom verdict, shown as the record (neutral, never an accusation).
-function rowToRecord(r) {
-  const v = r && r.analysis && r.analysis.verdict;
-  if (!v || !v.openCase) return null;
-  const claims = Array.isArray(v.evidence) ? v.evidence : (Array.isArray(r.analysis.claims) ? r.analysis.claims : []);
-  return {
-    who: r.author || (r.analysis.people && r.analysis.people[0] && (r.analysis.people[0].name || r.analysis.people[0])) || 'a recorded conversation',
-    when: r.when || (r.ts ? new Date(r.ts).toLocaleDateString() : ''),
-    line: v.gotchaLine || v.verdict || 'A claim worth checking surfaced.',
-    quotes: claims.map((c) => (typeof c === 'string' ? c : (c.text || c.quote || c.claim || ''))).filter(Boolean).slice(0, 2),
-  };
 }
 function rowToMet(r) {
   if (!r) return null;
