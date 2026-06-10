@@ -6,7 +6,7 @@ Relevnt runs as **two tiers joined by the Vercel AI Gateway**:
 - **AWS `BuayaStack` (us-west-2)** for the durable agent work: pre-meeting research (Scout + Exa), prep briefs, the live WebSocket copilot, the post-call analyze pipeline, and the grounded RAG knowledgebase. Trans-Pacific latency is fine here because none of it is in the live speech loop.
 - **Vercel AI Gateway** is the single provider-agnostic LLM entry point. Both the live-agent edge function and the RAG `AskFn` route generation through it with one key; `AskFn` falls back to Amazon Bedrock if the gateway is unavailable.
 
-`*` = reserved (secret slot exists, not wired): ElevenLabs (spoken verdict), Stripe (charge on a guilty verdict).
+`*` = reserved (secret slot exists, not wired): Stripe (a future paid-action beat).
 
 ```mermaid
 %%{init: {"flowchart": {"htmlLabels": true, "curve": "basis"}} }%%
@@ -43,7 +43,7 @@ flowchart TB
       scout["Scout<br/>Exa dossier + disambiguation"]:::fn
       prep["Prep + Briefer<br/>dossier to brief + checklist"]:::fn
       copilot["Live Copilot<br/>WS tick nudges"]:::fn
-      analyze["AnalyzeFn (post-call)<br/>diarize / extract / verdict / embed"]:::fn
+      analyze["AnalyzeFn (post-call)<br/>diarize / extract / enrich / embed"]:::fn
       ask["AskFn (RAG)<br/>retrieve, generate, grounding gate"]:::fn
       sem["SemanticFn<br/>Titan kNN"]:::fn
       batch["TranscribeBatchFn"]:::fn
@@ -55,10 +55,9 @@ flowchart TB
       conn[("Connections")]:::data
       s3[("S3: recordings")]:::data
       eb{{"EventBridge<br/>Transcribe job done"}}:::ai
-      sfn["Step Functions<br/>CourtroomSM (scaffolding)"]:::ai
     end
     bed["Amazon Bedrock<br/>Titan embed / Nova gen / Claude"]:::ai
-    sec["Secrets Manager<br/>Exa / ElevenLabs* / Stripe*"]:::ext
+    sec["Secrets Manager<br/>Exa / Stripe*"]:::ext
     txBatch["Amazon Transcribe<br/>batch + speaker labels"]:::ext
   end
 
@@ -112,11 +111,11 @@ flowchart TB
 | AWS | Scout | Exa-powered person dossier + disambiguation |
 | AWS | Prep + Briefer | dossier to a pre-meeting brief and an editable checklist |
 | AWS | Live Copilot | WebSocket tick: auto-check checklist, nudge on drift |
-| AWS | AnalyzeFn | post-call diarize, extract, verdict, embed; upgrades the row in place |
+| AWS | AnalyzeFn | post-call diarize, extract, enrich, embed; upgrades the row in place |
 | AWS | AskFn / SemanticFn | grounded RAG and kNN over the team knowledgebase |
 | AWS | DynamoDB / S3 | conversations + embeddings, profiles, prep sessions, audio |
-| AWS | EventBridge / Step Functions | async pipeline trigger; the courtroom graph (scaffolding) |
+| AWS | EventBridge | async pipeline trigger: a finished Transcribe job fires AnalyzeFn |
 | AWS | Bedrock | Titan embeddings, Nova generation, Claude analysis |
-| AWS | Secrets Manager | Exa key; ElevenLabs and Stripe reserved |
+| AWS | Secrets Manager | Exa key; Stripe reserved |
 
 Backend-only detail (CDK resources, IAM, the async upgrade-in-place flow) lives in [../infra/ARCHITECTURE.md](../infra/ARCHITECTURE.md). The agent reasoning, autonomy, and failure-handling write-up is in [../AGENTIC_ARCHITECTURE.md](../AGENTIC_ARCHITECTURE.md).

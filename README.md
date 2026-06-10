@@ -50,7 +50,7 @@ flowchart LR
   Brief[Briefer agent<br/>brief + checklist]:::agent
   H2([Have the conversation]):::human
   Live[Live Copilot<br/>real-time nudges]:::agent
-  Analyze[AnalyzeFn<br/>transcribe + extract + verdict]:::agent
+  Analyze[AnalyzeFn<br/>transcribe + extract + enrich]:::agent
   H3([Review, edit, send follow-up]):::human
   KB[(Team knowledgebase<br/>DynamoDB + embeddings)]:::store
   Ask[Ask agent<br/>grounded RAG]:::agent
@@ -67,7 +67,7 @@ flowchart LR
 The product surfaces this loop as **three screens**:
 
 1. **Prep and Research** (before the talk). You name who you are about to meet. The **Scout** agent researches the person and their company with Exa, disambiguating when the name is ambiguous, and the **Briefer** agent turns the dossier into a one page brief plus an editable goal checklist.
-2. **Assistant** (during and right after). You hit record. Amazon Transcribe streams the words back live. A **Live Copilot** watches the rolling transcript and surfaces occasional, single, on-goal nudges over a WebSocket. On stop, the audio is uploaded and the row is upgraded in place by a higher accuracy batch pass with speaker labels, then enriched into a summary, topics, people, a follow-up draft, and a verdict.
+2. **Assistant** (during and right after). You hit record. Amazon Transcribe streams the words back live. A **Live Copilot** watches the rolling transcript and surfaces occasional, single, on-goal nudges over a WebSocket. On stop, the audio is uploaded and the row is upgraded in place by a higher accuracy batch pass with speaker labels, then enriched into a summary, topics, people, and a follow-up draft.
 3. **Knowledgebase / Wall** (after, the shared memory). Everyone's conversations in one place. Instead of keyword search you **chat with the knowledgebase**: the **Ask** agent retrieves the relevant conversations and answers with citations and an honesty footer, so every claim is grounded in a real transcript.
 
 ## The agents (at a glance)
@@ -78,7 +78,7 @@ The product surfaces this loop as **three screens**:
 | **Briefer** | `briefer-core.js` (via `prep.js`) | Dossier to structured brief + editable action checklist | Bedrock Converse |
 | **Prep orchestrator** | `prep.js` | Sequences profile to Scout to Briefer; persists a prep session; handles human disambiguation | DynamoDB `BuayaPrep` |
 | **Live Copilot** | `copilot.js` | Per tick: auto checks satisfied checklist items, names where the talk is heading, occasionally nudges | Bedrock Converse, API Gateway WebSocket |
-| **AnalyzeFn** | `analyze.js` | Post call: batch transcript, infer speaker names from in-conversation cues, summary, topics, people, Exa enrichment, verdict, embedding | Transcribe, S3, Bedrock (Claude + Titan), Exa |
+| **AnalyzeFn** | `analyze.js` | Post call: batch transcript, infer speaker names from in-conversation cues, summary, topics, people, Exa enrichment, embedding | Transcribe, S3, Bedrock (Claude + Titan), Exa |
 | **Ask (RAG)** | `ask.js` | Grounded Q&A over the knowledgebase: time window detection, kNN retrieval, generation, a grounding gate that drops uncited claims, widen and salvage fallbacks | DynamoDB, Bedrock (Titan embeddings + Nova generation) |
 | **Semantic search** | `semantic-search.js` | Titan embed + cosine kNN retrieval | DynamoDB, Bedrock Titan |
 
