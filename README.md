@@ -104,8 +104,7 @@ Full reasoning, autonomy, orchestration, human-in-the-loop, and failure-handling
 |  |- bin/buaya.ts              CDK app entry
 |  |- lambda/                   all handlers (agents + API + async pipeline)
 |  \- ARCHITECTURE.md           backend architecture, with diagrams
-|- docs/                        design doc + architecture diagrams
-\- buaya_case/                  the 3D printable pendant case (the physical prop)
+\- docs/                        design doc + architecture diagrams
 ```
 
 ## Run it locally
@@ -140,7 +139,3 @@ We keep the claims grounded (the same discipline the Ask agent enforces on itsel
 - Relevnt does not learn or self improve between runs. There is no online training loop.
 - ElevenLabs (spoken verdict) and Stripe (a charge on a guilty verdict) are reserved: the secret slots and UI affordances exist, but the calls are not wired.
 - Bedrock Claude access is intermittent in the hackathon sandbox, so the RAG path runs on the reliable Amazon native models (Titan embeddings + Nova generation) with model fallbacks throughout.
-
-## The physical prop
-
-`buaya_case/` is a parametric, watertight, single piece 3D printable case (a crocodile pendant) that holds a DJI Mic Mini transmitter (26.55 x 26.06 x 15.96 mm). It is the wearable that makes Relevnt a "clip it on and talk" product rather than a phone on the table. See [buaya_case/README.md](./buaya_case/README.md) for the print and fit guide.

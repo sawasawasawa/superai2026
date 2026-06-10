@@ -25,7 +25,6 @@ Everything a human reads (titles, UI copy, prose, diagram labels) is Relevnt.
 - `web/` Vite single page app, deployed on Vercel. `index.html` is the raw streaming recorder; `app.html` is the Relevnt product (3 screens + Wall chat). App code is in `web/src/app/` (`main.js`, `convo.js`, `api.js`, `capture.js`, `record.js`, `icons.js`). `middleware.ts` is HTTP Basic Auth via Vercel Edge.
 - `infra/` AWS CDK (TypeScript). The whole stack is `lib/buaya-stack.ts`; all handlers (agents + API + the async transcribe/analyze pipeline) are in `lambda/`.
 - `docs/` the design doc and architecture diagrams.
-- `buaya_case/` the parametric 3D printable pendant case (the physical prop).
 
 ## Build and run
 
@@ -45,12 +44,6 @@ npx cdk deploy --hotswap --profile superai2026   # code-only Lambda changes in s
 ```
 
 Use the `superai2026` AWS profile; the default profile is a different account and fails. Bedrock model access must be enabled once per account in the console. Lambdas are bundled as plain assets (no esbuild), runtime Node 20.
-
-Physical case (CAD venv is `.venv-cad/`, already provisioned with numpy + trimesh):
-```bash
-./.venv-cad/bin/python buaya_case/croc_case.py   # writes the STL + preview
-```
-Tune the fit via the constants block at the top of `croc_case.py`. See `buaya_case/README.md`.
 
 ## Honesty guardrails (keep claims grounded)
 
