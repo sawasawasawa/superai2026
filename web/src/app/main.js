@@ -181,9 +181,11 @@ function profileHtml() {
   return `<div class="screen">${safeTop}
     ${firstRun ? '' : appBar('You', { id: state.userId, right: '<button class="btn btn--sm" data-action="saveProfile">Done</button>' })}
     <div class="body body--scroll" style="padding-top:${firstRun ? '10px' : '0'}">
-      ${firstRun ? `<div class="kicker">Relevnt . ABOUT YOU</div>
-        <div class="hero-h" style="margin-top:2px">Tell Relevnt<br/>who you are.</div>
-        <p class="hint" style="margin-top:-2px;max-width:300px">A 30-second setup, all optional. The more it knows, the smarter every briefing, nudge, and follow-up gets.</p>` : ''}
+      ${firstRun ? `<div class="ob-head">
+        <div class="ob-logo">relevnt</div>
+        <div class="ob-sub">Tell relevnt about you</div>
+        <p class="ob-hint">A 30-second setup, all optional. The more it knows, the smarter every briefing, nudge, and follow-up gets.</p>
+      </div>` : ''}
       ${state.profileError ? flag(esc(state.profileError) + ' You can still fill this in; saving needs the API.') : ''}
       <div class="field" style="margin-top:4px"><div class="field-label">Name</div>
         <input id="pf-name" class="input" placeholder="e.g. Kuan" value="${esc(d.name)}"/></div>
@@ -216,7 +218,7 @@ function profileHtml() {
 function prepHtml() {
   const p = state.prep;
   if (p.phase === 'searching') {
-    return `<div class="screen">${safeTop}${appBar('Prep', { id: state.userId })}
+    return `<div class="screen">${safeTop}${appBar(state.prepInput.name || 'Researching', { kick: 'Prep · searching', back: true, id: state.userId })}
       <div class="body" style="padding-top:0"><div class="search-stage">
         <div class="search-orbit"><div class="spark-core">${Ic.spark({ w: 22, h: 22, style: 'fill:#fff' })}</div></div>
         <div><div class="search-cap">Researching ${esc(state.prepInput.name || 'this person')}...</div>
@@ -238,11 +240,13 @@ function prepHtml() {
           <div class="cand-snip">${esc(cleanSnip(c.snippet))}</div>
         </div><span class="cand-pick">${Ic.chevron({})}</span></div>`).join('');
     const popover = (p.preview != null && p.candidates && p.candidates[p.preview]) ? candPopover(p.candidates[p.preview], p.preview) : '';
-    return `<div class="screen">${safeTop}${appBar('Which one?', { id: state.userId })}
+    const nMatch = (p.candidates || []).length;
+    return `<div class="screen">${safeTop}${appBar('Which one?', { kick: `Prep · ${nMatch} match${nMatch === 1 ? '' : 'es'}`, back: true, id: state.userId })}
       <div class="body body--scroll" style="padding-top:0">
         <p class="cand-intro"><b>${(p.candidates || []).length} people</b> match "${esc(state.prepInput.name)}." Tap one to preview.</p>
         <div class="cands">${cards}</div>
         <div class="cand-none" data-action="goPrepInput">None of these, search again or add details</div>
+        <div class="foot">you confirm the identity &middot; relevnt never auto-guesses</div>
       </div>${popover}${tabBar('prep')}</div>`;
   }
   if (p.phase === 'briefing') {
@@ -258,7 +262,7 @@ function prepHtml() {
         <div class="cl-box${it.status === 'done' ? ' cl-box--done' : ''}" data-action="toggleItem" data-i="${i}">${it.status === 'done' ? Ic.check({ w: 13, h: 13 }) : ''}</div>
         <div class="cl-main" data-action="toggleItem" data-i="${i}"><div class="cl-text">${esc(it.text)}</div></div>
         <button class="cl-rm" data-action="removeItem" data-i="${i}" aria-label="Remove item">&times;</button></div>`).join('');
-    return `<div class="screen">${safeTop}${appBar('Briefing', { id: state.userId, right: '<div class="pill pill--done"><span class="dot"></span>ready</div>' })}
+    return `<div class="screen">${safeTop}${appBar(esc(d.name || state.prepInput.name || 'Briefing'), { kick: 'Prep · meeting in', back: true, right: '<div class="pill pill--done"><span class="dot"></span>ready</div>' })}
       <div class="body body--scroll" style="padding-top:0">
         <div class="exa">
           <div class="exa-top" data-action="toggleDossier" style="cursor:pointer">
@@ -281,7 +285,7 @@ function prepHtml() {
         <div><div class="row between" style="margin-bottom:4px"><span class="kicker">PREP CHECKLIST</span><span class="kicker">${p.checklist.length} ITEMS</span></div>
           <div class="checklist">${items}
             <div class="cl-add" data-action="addItem">${Ic.plus({})} Add a checklist item</div></div></div>
-        <button class="btn btn--primary btn--block" style="margin-top:2px" data-action="startLive">${Ic.mic({ w: 18, h: 18 })} Start with this context</button>
+        <button class="btn btn--primary btn--block" style="margin-top:2px" data-action="startLive">${Ic.mic({ w: 18, h: 18 })} Start the meeting</button>
         ${honesty('research', 'margin-bottom:4px')}</div>${tabBar('prep')}</div>`;
   }
   if (p.phase === 'error') {
@@ -298,9 +302,9 @@ function prepHtml() {
   const pi = state.prepInput;
   const tpl = ['Networking', 'Sales', 'Recruiting', 'Fundraising', 'Interview'];
   const chips = tpl.map((t) => `<span class="chip${pi.template === t.toLowerCase() ? ' chip--goal-on' : ''}" data-action="pickTpl" data-t="${t.toLowerCase()}">${t}</span>`).join('');
-  return `<div class="screen">${safeTop}${appBar('Prep', { id: state.userId })}
+  return `<div class="screen">${safeTop}${appBar('Who are you meeting?', { kick: 'Prep', id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
-      <p class="hint" style="margin-top:-2px">Who are you about to talk to? Relevnt pulls a deep briefing via Exa so you walk in ready.</p>
+      <p class="hint" style="margin-top:-2px">Relevnt pulls a deep briefing via Exa so you walk in ready.</p>
       ${!api.apiConfigured() ? flag('<b>Backend not configured.</b> Set BUAYA_API in config.js to run the live Exa research. The flow still renders.') : ''}
       <div class="field"><div class="field-label">Person's name</div>
         <div class="input" style="padding:0">${Ic.search({ style: 'color:var(--ink-3);margin:0 0 0 13px' })}<input id="qp-name" class="input" style="background:transparent;border:none;padding:13px 14px 13px 8px" placeholder="Will Bryk" value="${esc(pi.name)}"/></div></div>
@@ -311,7 +315,7 @@ function prepHtml() {
       <div class="field"><div class="field-label">Your intent for this conversation</div>
         <textarea id="qp-intent" class="input input--area input--multi" placeholder="e.g. Pitch Relevnt as a flagship Exa use case and explore an API-credit partnership.">${esc(pi.intent)}</textarea></div>
       <div><div class="kicker" style="margin-bottom:9px">TEMPLATE</div><div class="chips">${chips}</div></div>
-      <button class="btn btn--primary btn--block" style="margin-top:4px" data-action="submitPrep">${Ic.search({})} Prepare</button>
+      <button class="btn btn--primary btn--block" style="margin-top:4px" data-action="submitPrep">${Ic.search({})} Research them</button>
       ${honesty('research', 'margin-bottom:4px')}</div>${tabBar('prep')}</div>`;
 }
 function capturePrepInputs() {
@@ -366,13 +370,20 @@ function candPopover(c, i) {
 function liveHtml() {
   const l = state.live;
   const checklist = state.prep.checklist || [];
-  const listening = (label, steady) => `<div class="listening${steady ? ' listening--steady' : ''}"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span class="lab">${label}</span><span class="clock">${fmtTime(l.time)}</span></div>`;
+  const listening = (label, steady) => `<div class="listening${steady ? ' listening--steady' : ''}"><div class="wave"><i></i><i></i><i></i><i></i><i></i></div><span class="lab">${label}</span><span class="clock live-clock">${fmtTime(l.time)}</span></div>`;
+  // deck-style live header: REC pill + person name + mono timer
+  const personName = (state.prep.dossier && state.prep.dossier.name) || state.prepInput.name || 'Conversation';
+  const recHead = (mic) => `<div class="live-rec-head">
+    <div class="rec-pill${mic ? ' is-on' : ''}"><i></i>${mic ? 'REC' : 'PAUSED'}</div>
+    <div class="live-name">${esc(personName)}</div>
+    <div class="live-clock">${fmtTime(l.time)}</div>
+  </div>`;
   const heading = (val, changed, from) => `<div class="heading-now"><div class="heading-lab">${Ic.spark({ w: 11, h: 11, style: 'fill:var(--ink-3)' })} now talking about</div>
     <div class="heading-val">${changed ? `<span class="turn">${Ic.arrow({ w: 18, h: 18 })}</span>` : ''}${esc(val || 'Getting started')}</div>
     ${changed && from ? `<span class="heading-change">${Ic.spark({ w: 9, h: 9, style: 'fill:var(--purple)' })} shifted from "${esc(from)}"</span>` : ''}</div>`;
   const items = (live) => checklist.map((it) => `<div class="cl-item${it.status === 'done' ? ' is-done' : ''}">
     <div class="cl-box${it.status === 'done' ? ' cl-box--done' : ''}">${it.status === 'done' ? Ic.check({ w: 13, h: 13 }) : ''}</div>
-    <div class="cl-main"><div class="cl-text">${esc(it.text)}</div>${it.status === 'done' && it.evidence ? `<div class="cl-evidence"><span class="who">auto-checked</span>"${esc(it.evidence)}"</div>` : ''}</div></div>`).join('');
+    <div class="cl-main"><div class="cl-text">${esc(it.text)}</div>${it.status === 'done' && it.evidence ? `<div class="cl-evidence">"${esc(it.evidence)}"</div>` : ''}</div></div>`).join('');
   const suggs = (l.suggestions || []).map((q) => `<div class="sugg"><span class="q">Q.</span><span>${esc(q)}</span></div>`).join('');
   const doneCount = checklist.filter((i) => i.status === 'done').length;
 
@@ -407,14 +418,20 @@ function liveHtml() {
     ? nudgeCard
     : `<div class="card sugg-card"><div class="card-head"><span class="kicker">SUGGESTED</span><span class="muted" style="font-size:10.5px;font-weight:700;letter-spacing:.5px">COPILOT</span></div>
         <div class="suggs">${suggCards || '<p class="hint" style="margin:0">Listening. A guiding question will appear here when it helps.</p>'}</div></div>`;
+  const transCard = l.transcript ? `<div class="card transcript-live">
+      <div class="card-head"><span class="kicker">TRANSCRIPT</span><span class="live-dot">live</span></div>
+      <div class="tl-body">${esc(l.transcript)}</div>
+    </div>` : '';
   return `<div class="screen">${safeTop}<div class="body copilot copilot--fixed">
-    <div class="live-listen">${listening(l.mic ? 'listening (mic)' : 'listening', !!l.mic && !l.nudge)}</div>
+    ${recHead(!!l.mic)}
     <div class="live-head">${heading(l.direction, l.directionChanged, l.directionFrom)}</div>
     <div class="live-guide">${guide}</div>
     <div class="live-list">
       <div class="row between" style="margin-bottom:4px"><span class="kicker">CHECKLIST</span><span class="kicker">${doneCount} / ${checklist.length}</span></div>
       <div class="checklist cl--live live-list-scroll">${items(true)}</div>
     </div>
+    ${transCard}
+    <div class="pip"><i></i>listening - in-app, nothing pushed</div>
     <div class="row live-actions" style="gap:10px">
       <button class="btn btn--ghost grow" data-action="${l.mic ? 'stopMic' : 'useMic'}">${Ic.mic({ w: 16, h: 16 })} ${l.mic ? 'Stop' : 'Mic'}</button>
       <button class="btn btn--stop grow" data-action="endLive">End</button></div>
@@ -423,7 +440,7 @@ function liveHtml() {
 function fmtTime(s) { const m = Math.floor(s / 60); const r = s % 60; return `${m}:${String(r).padStart(2, '0')}`; }
 function startClock() {
   stopClock();
-  state.live.clockTimer = setInterval(() => { state.live.time += 1; const c = $('.listening .clock'); if (c) c.textContent = fmtTime(state.live.time); }, 1000);
+  state.live.clockTimer = setInterval(() => { state.live.time += 1; $$('.live-clock').forEach((c) => { c.textContent = fmtTime(state.live.time); }); }, 1000);
 }
 function stopClock() { if (state.live.clockTimer) { clearInterval(state.live.clockTimer); state.live.clockTimer = null; } }
 function applyTick(t) {
@@ -517,7 +534,7 @@ function wallHtml() {
   if (c.active) {
     const thread = c.turns.map(chatBubble).join('') || '<div class="hint" style="padding:10px 2px">Ask anything about what the team has discussed.</div>';
     const open = c.cardsExpanded;
-    return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId, right: `<button class="btn btn--sm btn--ghost" data-action="clearChat">${Ic.plus({ w: 12, h: 12 })} New</button>` })}
+    return `<div class="screen">${safeTop}${appBar('Wall', { kick: 'Ask', id: state.userId, right: `<button class="btn btn--sm btn--ghost" data-action="clearChat">${Ic.plus({ w: 12, h: 12 })} New</button>` })}
       <div class="body wall--chat" style="padding-top:0">
         <div class="chat-thread">${thread}</div>
         <div class="chat-cards${open ? ' is-open' : ''}">
@@ -533,7 +550,7 @@ function wallHtml() {
 
   // BROWSE: ask box on top, then the redesigned conversation cards.
   const cards = mets.length ? mets.map(metCard).join('') : '<div class="card" style="padding:14px 15px"><p class="hint" style="margin:0">No conversations in the knowledgebase yet. Record one in the recorder; it auto-transcribes and analyzes into the team KB.</p></div>';
-  return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId })}
+  return `<div class="screen">${safeTop}${appBar('Wall', { kick: 'Shared truth', id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
       ${askBox}
       ${w.error ? flag(esc(w.error)) : ''}
@@ -580,7 +597,7 @@ function followupHtml() {
   const f = state.followup || (state.followup = { phase: 'idle', copied: false });
   const d = f.dossier || state.prep.dossier || {};
   if (f.phase === 'loading') {
-    return `<div class="screen">${safeTop}${appBar('Follow-up', { id: state.userId })}
+    return `<div class="screen">${safeTop}${appBar('Drafting', { kick: 'Follow-up · draft', id: state.userId })}
       <div class="body" style="padding-top:0"><div class="search-stage">
         <div class="search-orbit"><div class="spark-core">${Ic.spark({ w: 22, h: 22, style: 'fill:#fff' })}</div></div>
         <div><div class="search-cap">Drafting your follow-up...</div><p class="hint" style="max-width:250px;margin:8px auto 0">Researching and writing from your conversation.</p></div>
@@ -594,7 +611,7 @@ function followupHtml() {
     return `<a class="cite-link" ${attrs} style="text-decoration:none"><span class="cite-num">${i + 1}</span><span class="grow">${esc(s.title || prettyUrl(s.url))}</span>${Ic.link({})}</a>`;
   }).join('');
   const banner = f.live ? '' : flag('<b>Showing a local stub draft.</b> The /follow-up endpoint is built; once the stack is deployed and BUAYA_API is set, this generates a researched draft from the conversation + Exa.');
-  return `<div class="screen">${safeTop}${appBar('Follow-up', { id: state.userId })}
+  return `<div class="screen">${safeTop}${appBar(esc(d.name || 'Follow-up'), { kick: 'Follow-up · draft', back: true, id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
       ${banner}
       ${d.name ? `<div class="exa"><div class="exa-top"><div class="exa-avatar">${esc((d.name || 'W').trim()[0])}</div>
@@ -875,7 +892,7 @@ async function resolveCandidate(c) {
 function applyBriefing(res) {
   state.prep.phase = 'briefing';
   state.prep.preview = null;
-  state.prep.dossierOpen = false; // start collapsed: photo + name + title only
+  state.prep.dossierOpen = true; // deck shows the dossier summary by default
   state.prep.dossier = res.dossier || null;
   state.prep.briefing = res.briefing || '';
   state.prep.checklist = (res.checklist || []).map((c, i) => ({ id: c.id || 'c' + i, text: c.text || String(c), status: c.status || 'open', evidence: c.evidence }));
@@ -976,10 +993,14 @@ function seedDemo() {
       { id: 'c3', text: 'Ask about API-credit / sponsorship partnership', status: 'open' },
       { id: 'c4', text: 'Propose a concrete next step before we part', status: 'open' },
     ],
-    error: '', preview: null,
+    error: '', preview: null, dossierOpen: true,
   };
+  // optional: preview a specific prep phase (query-gated, for screenshots/the reel only)
+  const ph = params.get('phase');
+  if (ph === 'disambig' || ph === 'searching' || ph === 'input') state.prep.phase = ph;
   // optional: preview the live steady state (query-gated, for screenshots/the reel only)
   if (params.get('live') === 'steady') {
+    state.live.transcript = "So Relevnt listens and remembers everyone you meet. I'm solo, and it runs entirely on your search API. We'd love to explore API credits for hackathon builders.";
     state.prep.checklist[0].status = 'done'; state.prep.checklist[0].evidence = 'So Relevnt listens and remembers everyone you meet.';
     state.prep.checklist[1].status = 'done'; state.prep.checklist[1].evidence = "I'm solo, and Relevnt runs entirely on your search API.";
     state.live.phase = 'steady'; state.live.mic = true; state.live.time = 342;
