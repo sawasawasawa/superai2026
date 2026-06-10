@@ -1,4 +1,4 @@
-// BUAYA product app API client. REST over window.BUAYA_API, live copilot over
+// Relevnt product app API client. REST over window.BUAYA_API, live copilot over
 // window.BUAYA_WS. Everything degrades gracefully: when the API base is unset or a
 // route 404s, callers catch ApiError and show a "backend pending" flag in the UI.
 

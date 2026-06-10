@@ -1,4 +1,4 @@
-# BUAYA live transcribe (browser, Vite-bundled)
+# Relevnt live transcribe (browser, Vite-bundled)
 
 Hit record, talk, watch Amazon Transcribe stream the words back. No backend: the browser
 streams mic audio straight to Transcribe. The AWS SDK is bundled with Vite so it uses its

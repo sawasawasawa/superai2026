@@ -1,4 +1,4 @@
-// BUAYA product app. Five features over the handoff design system (buaya.css):
+// Relevnt product app. Five features over the handoff design system (buaya.css):
 //  1 Profile (GET/PUT /me)  2 Prep (POST /prep + resolve + checklist, live Exa)
 //  3 Live copilot (WS bind/copilot)  4 Wall / knowledgebase (GET /browse,/search)
 //  5 Follow-up draft (no backend yet: built + flagged, local stub).
@@ -133,7 +133,7 @@ function profileHtml() {
       <div class="body"><div class="confirm-stage">
         <div class="confirm-badge"><svg width="40" height="40" viewBox="0 0 24 24" fill="none"><path d="M5 13l4 4L19 6" stroke="var(--green)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
         <div><div class="confirm-h">You're all set${d.name ? ', ' + esc(d.name) : ''}.</div>
-          <p class="hint" style="max-width:270px;margin:10px auto 0">BUAYA will use your context to tailor briefings and follow-ups. Edit any time from <b style="color:var(--ink-2)">You</b>.</p></div>
+          <p class="hint" style="max-width:270px;margin:10px auto 0">Relevnt will use your context to tailor briefings and follow-ups. Edit any time from <b style="color:var(--ink-2)">You</b>.</p></div>
         <div class="chips" style="justify-content:center;max-width:280px">${d.defaultGoals.slice(0, 3).map((g) => `<span class="chip chip--goal-on">${esc(g)}</span>`).join('') || '<span class="chip chip--add">Add goals later</span>'}</div>
       </div>
       <button class="btn btn--primary btn--block" style="margin-bottom:14px" data-action="profileToPrep">${Ic.mic({ w: 18, h: 18 })} Start your first conversation</button>
@@ -145,8 +145,8 @@ function profileHtml() {
   return `<div class="screen">${safeTop}
     ${firstRun ? '' : appBar('You', { id: state.userId, right: '<button class="btn btn--sm" data-action="saveProfile">Done</button>' })}
     <div class="body body--scroll" style="padding-top:${firstRun ? '10px' : '0'}">
-      ${firstRun ? `<div class="kicker">BUAYA . ABOUT YOU</div>
-        <div class="hero-h" style="margin-top:2px">Tell BUAYA<br/>who you are.</div>
+      ${firstRun ? `<div class="kicker">Relevnt . ABOUT YOU</div>
+        <div class="hero-h" style="margin-top:2px">Tell Relevnt<br/>who you are.</div>
         <p class="hint" style="margin-top:-2px;max-width:300px">A 30-second setup, all optional. The more it knows, the smarter every briefing, nudge, and follow-up gets.</p>` : ''}
       ${state.profileError ? flag(esc(state.profileError) + ' You can still fill this in; saving needs the API.') : ''}
       <div class="field" style="margin-top:4px"><div class="field-label">Name</div>
@@ -157,9 +157,9 @@ function profileHtml() {
       </div>
       <div class="field"><div class="field-label">Short bio</div>
         <textarea id="pf-bio" class="input input--area input--multi" placeholder="A line about you">${esc(d.bio)}</textarea></div>
-      <div class="field"><div class="row between"><div class="field-label">How &amp; why will you use BUAYA?</div><span class="optional">standing intent</span></div>
+      <div class="field"><div class="row between"><div class="field-label">How &amp; why will you use Relevnt?</div><span class="optional">standing intent</span></div>
         <textarea id="pf-usageContext" class="input input--area input--multi" placeholder="e.g. Networking and sponsor partnerships at a hackathon. Help me remember who I meet and follow up well.">${esc(d.usageContext)}</textarea>
-        <div class="field-hint">This personalizes everything BUAYA does for you.</div></div>
+        <div class="field-hint">This personalizes everything Relevnt does for you.</div></div>
       <div><div class="kicker" style="margin-bottom:9px">DEFAULT GOALS</div>
         <div class="chips">${goals}
           <span class="chip chip--add" data-action="addGoal">${Ic.plus({})} Add a goal</span></div></div>
@@ -263,7 +263,7 @@ function prepHtml() {
   const chips = tpl.map((t) => `<span class="chip${pi.template === t.toLowerCase() ? ' chip--goal-on' : ''}" data-action="pickTpl" data-t="${t.toLowerCase()}">${t}</span>`).join('');
   return `<div class="screen">${safeTop}${appBar('Prep', { id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
-      <p class="hint" style="margin-top:-2px">Who are you about to talk to? BUAYA pulls a deep briefing via Exa so you walk in ready.</p>
+      <p class="hint" style="margin-top:-2px">Who are you about to talk to? Relevnt pulls a deep briefing via Exa so you walk in ready.</p>
       ${!api.apiConfigured() ? flag('<b>Backend not configured.</b> Set BUAYA_API in config.js to run the live Exa research. The flow still renders.') : ''}
       <div class="field"><div class="field-label">Person's name</div>
         <div class="input" style="padding:0">${Ic.search({ style: 'color:var(--ink-3);margin:0 0 0 13px' })}<input id="qp-name" class="input" style="background:transparent;border:none;padding:13px 14px 13px 8px" placeholder="Will Bryk" value="${esc(pi.name)}"/></div></div>
@@ -272,7 +272,7 @@ function prepHtml() {
       <div class="field"><div class="row between"><div class="field-label">Other context / hints</div><span class="optional">optional</span></div>
         <textarea id="qp-hints" class="input input--area input--multi" placeholder="e.g. CEO of Exa, the AI search company. Meeting at the sponsor lounge.">${esc(pi.hints)}</textarea></div>
       <div class="field"><div class="field-label">Your intent for this conversation</div>
-        <textarea id="qp-intent" class="input input--area input--multi" placeholder="e.g. Pitch BUAYA as a flagship Exa use case and explore an API-credit partnership.">${esc(pi.intent)}</textarea></div>
+        <textarea id="qp-intent" class="input input--area input--multi" placeholder="e.g. Pitch Relevnt as a flagship Exa use case and explore an API-credit partnership.">${esc(pi.intent)}</textarea></div>
       <div><div class="kicker" style="margin-bottom:9px">TEMPLATE</div><div class="chips">${chips}</div></div>
       <button class="btn btn--primary btn--block" style="margin-top:4px" data-action="submitPrep">${Ic.search({})} Prepare</button>
       ${honesty('research', 'margin-bottom:4px')}</div>${tabBar('prep')}</div>`;
@@ -354,7 +354,7 @@ function liveHtml() {
     return `<div class="screen">${safeTop}<div class="body copilot" style="padding-top:8px">
       ${listening(l.mic ? 'listening (mic)' : 'ready', !!l.mic)}
       ${heading(l.mic ? 'Listening...' : 'Ready when you are')}
-      ${noPrep ? `<div class="card" style="padding:15px 16px"><p class="hint" style="margin:0">No prep checklist yet. <b data-action="goPrep" style="color:var(--green);cursor:pointer">Prepare a conversation</b> first and BUAYA tracks it live, or just start listening.</p></div>` : ''}
+      ${noPrep ? `<div class="card" style="padding:15px 16px"><p class="hint" style="margin:0">No prep checklist yet. <b data-action="goPrep" style="color:var(--green);cursor:pointer">Prepare a conversation</b> first and Relevnt tracks it live, or just start listening.</p></div>` : ''}
       ${checklist.length ? `<div style="margin-top:6px"><div class="kicker" style="margin-bottom:2px">YOUR CHECKLIST</div><div class="checklist cl--live" style="opacity:.6">${items(true)}</div></div>` : ''}
       <div style="margin-top:auto;display:flex;flex-direction:column;gap:10px">
         <button class="btn btn--primary btn--block" data-action="${l.mic ? 'stopMic' : 'useMic'}">${Ic.mic({ w: 18, h: 18 })} ${l.mic ? 'Stop listening' : 'Start listening'}</button>
@@ -559,7 +559,7 @@ function followupHtml() {
         <div><div class="search-cap">Drafting your follow-up...</div><p class="hint" style="max-width:250px;margin:8px auto 0">Researching and writing from your conversation.</p></div>
       </div>${honesty('followup')}</div>${tabBar('live')}</div>`;
   }
-  const subject = f.subject != null ? f.subject : 'Following up: BUAYA as an Exa-powered use case';
+  const subject = f.subject != null ? f.subject : 'Following up: Relevnt as an Exa-powered use case';
   const body = f.body != null ? f.body : stubDraft();
   const cites = (d.sources || f.citations || []).map((s, i) => {
     const url = s.url ? (/^https?:\/\//.test(s.url) ? s.url : 'https://' + s.url) : '';
@@ -593,7 +593,7 @@ async function loadFollowup() {
     });
     state.followup = { phase: 'ready', live: true, subject: res.subject, body: res.body, dossier: res.dossier || state.prep.dossier, citations: res.citations || [], copied: false };
   } catch (err) {
-    state.followup = { phase: 'ready', live: false, subject: 'Following up: BUAYA as an Exa-powered use case', body: stubDraft(), dossier: state.prep.dossier, citations: (state.prep.dossier && state.prep.dossier.sources) || [], copied: false };
+    state.followup = { phase: 'ready', live: false, subject: 'Following up: Relevnt as an Exa-powered use case', body: stubDraft(), dossier: state.prep.dossier, citations: (state.prep.dossier && state.prep.dossier.sources) || [], copied: false };
   }
   if (state.screen === 'followup') render();
 }
@@ -923,7 +923,7 @@ const SCREENS = {
 // ---------- demo seed (gated by ?demo=1; harmless client-only mock for previews/reel) ----------
 function seedDemo() {
   state.profile = { userId: state.userId, name: 'Kuan' };
-  state.prepInput = { name: 'Will Bryk', linkedin: '', hints: 'CEO of Exa, the AI search company.', intent: 'Pitch BUAYA as a flagship Exa use case and explore an API-credit partnership.', template: 'fundraising' };
+  state.prepInput = { name: 'Will Bryk', linkedin: '', hints: 'CEO of Exa, the AI search company.', intent: 'Pitch Relevnt as a flagship Exa use case and explore an API-credit partnership.', template: 'fundraising' };
   state.prep = {
     phase: 'briefing', sessionId: 'demo-session',
     candidates: [
@@ -938,11 +938,11 @@ function seedDemo() {
       talkingPoints: ['Flagship consumer use case', 'API-credit partnership'],
       sources: [{ title: 'a16z.com/exa', url: 'https://a16z.com/exa' }, { title: 'exa.ai/about', url: 'https://exa.ai/about' }],
     },
-    briefing: 'Pitch BUAYA as a flagship, consumer-facing Exa use case, then ask about API credits for hackathon builders.',
+    briefing: 'Pitch Relevnt as a flagship, consumer-facing Exa use case, then ask about API credits for hackathon builders.',
     checklist: [
-      { id: 'c0', text: 'Open by naming BUAYA in one line', status: 'open' },
+      { id: 'c0', text: 'Open by naming Relevnt in one line', status: 'open' },
       { id: 'c1', text: "Mention I'm a solo founder building on Exa", status: 'open' },
-      { id: 'c2', text: 'Pitch BUAYA as a flagship Exa use case', status: 'open' },
+      { id: 'c2', text: 'Pitch Relevnt as a flagship Exa use case', status: 'open' },
       { id: 'c3', text: 'Ask about API-credit / sponsorship partnership', status: 'open' },
       { id: 'c4', text: 'Propose a concrete next step before we part', status: 'open' },
     ],
@@ -950,8 +950,8 @@ function seedDemo() {
   };
   // optional: preview the live steady state (query-gated, for screenshots/the reel only)
   if (params.get('live') === 'steady') {
-    state.prep.checklist[0].status = 'done'; state.prep.checklist[0].evidence = 'So BUAYA listens and remembers everyone you meet.';
-    state.prep.checklist[1].status = 'done'; state.prep.checklist[1].evidence = "I'm solo, and BUAYA runs entirely on your search API.";
+    state.prep.checklist[0].status = 'done'; state.prep.checklist[0].evidence = 'So Relevnt listens and remembers everyone you meet.';
+    state.prep.checklist[1].status = 'done'; state.prep.checklist[1].evidence = "I'm solo, and Relevnt runs entirely on your search API.";
     state.live.phase = 'steady'; state.live.mic = true; state.live.time = 342;
     state.live.direction = 'Partnerships'; state.live.directionChanged = true; state.live.directionFrom = "Exa's product and vision";
     state.live.suggestions = ['Ask directly about API credits for hackathon builders.', 'Propose a concrete next step before you part.'];

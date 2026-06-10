@@ -1,0 +1,48 @@
+%%{init: {'theme':'base','themeVariables':{'fontFamily':'Helvetica','fontSize':'14px','lineColor':'#232F3E'}}}%%
+flowchart LR
+  classDef aws fill:#FF9900,stroke:#232F3E,color:#232F3E,stroke-width:2px;
+  classDef bed fill:#01A88D,stroke:#063b34,color:#ffffff,stroke-width:2px;
+  classDef data fill:#3334B9,stroke:#1b1b6f,color:#ffffff,stroke-width:2px;
+  classDef edge fill:#ffffff,stroke:#232F3E,color:#232F3E,stroke-width:1.5px;
+  classDef exa fill:#1F6FEB,stroke:#0B3D91,color:#ffffff,stroke-width:2px;
+  classDef neu fill:#FFD9A0,stroke:#B36B00,color:#5e3800,stroke-width:2px,stroke-dasharray:5 3;
+
+  WEB["Web app on Vercel<br/>record, browse, ask"]:::edge
+
+  subgraph INGEST["Ingest + ASR"]
+    S3["Amazon S3<br/>recordings/{user}/{ts}.wav"]:::aws
+    TX["Amazon Transcribe (batch)<br/>speaker diarization"]:::aws
+    EB["Amazon EventBridge<br/>job COMPLETED"]:::aws
+  end
+
+  subgraph ANALYZE["Analyze + Index — AnalyzeFn (AWS Lambda)"]
+    NOVA1["Amazon Bedrock: Nova Pro<br/>clean + summary + topics"]:::bed
+    TITAN["Amazon Bedrock: Titan Text Embeddings V2<br/>512-dim vector"]:::bed
+    EXA["Exa<br/>people fact-check"]:::exa
+  end
+
+  subgraph STORE["Knowledgebase"]
+    DDB["Amazon DynamoDB: BuayaEvents<br/>text + analysis + embedding"]:::data
+    S3V["Amazon S3 Vectors<br/>cosine kNN index"]:::aws
+  end
+
+  subgraph QUERY["Ask + Search — Amazon API Gateway (HTTP)"]
+    SEM["GET /semantic — SemanticFn<br/>Titan-embed query, kNN"]:::neu
+    ASK["POST /ask — AskFn<br/>retrieve top-k"]:::neu
+    NOVA2["Amazon Bedrock: Nova Pro<br/>grounded generation"]:::bed
+    GUARD["Amazon Bedrock Guardrails<br/>contextual grounding gate"]:::bed
+  end
+
+  WEB -->|stop(): WAV| S3 -->|ObjectCreated| TX --> EB --> NOVA1
+  NOVA1 --> TITAN
+  NOVA1 -. enrich .-> EXA
+  TITAN --> DDB
+  TITAN --> S3V
+  WEB -->|search| SEM
+  WEB -->|question| ASK
+  SEM --> S3V
+  SEM -. fallback cosine .-> DDB
+  ASK --> TITAN
+  ASK --> S3V
+  ASK --> NOVA2 --> GUARD --> WEB
+  SEM --> WEB

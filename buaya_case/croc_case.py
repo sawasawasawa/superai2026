@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-BUAYA v2 — cute crocodile case for the DJI Mic Mini transmitter.
+Relevnt v2 — cute crocodile case for the DJI Mic Mini transmitter.
 TOP-LOAD + CLIP-LATCH edition.
 
 Hardware (official DJI spec): transmitter 26.55 x 26.06 x 15.96 mm (L x W x H), ~10 g.
@@ -164,7 +164,7 @@ body.export(out_stl)
 
 parts = body.split(only_watertight=False)
 bb = body.bounds[1] - body.bounds[0]
-print("=== BUAYA v2 — top-load + clip-latch ===")
+print("=== Relevnt v2 — top-load + clip-latch ===")
 print(f"watertight : {body.is_watertight} | components: {len(parts)} | faces: {len(body.faces)}")
 print(f"volume     : {body.volume/1000:.2f} cm^3  (~{body.volume*1.24/1000:.0f} g PLA)")
 print(f"bbox (mm)  : {bb[0]:.1f} W x {bb[1]:.1f} D x {bb[2]:.1f} H")
@@ -194,6 +194,6 @@ for i, (nm, el, az, L) in enumerate(views):
     try: ax.set_box_aspect((b1-b0)[:3])
     except Exception: pass
     ax.view_init(elev=el, azim=az); ax.set_title(nm, weight="bold"); ax.set_axis_off()
-fig.suptitle("BUAYA v2 — top-load, clip-latch, croc face on front", weight="bold")
+fig.suptitle("Relevnt v2 — top-load, clip-latch, croc face on front", weight="bold")
 fig.tight_layout(); fig.savefig("buaya_case/BUAYA_preview.png", dpi=140, bbox_inches="tight")
 print("preview    : buaya_case/BUAYA_preview.png")

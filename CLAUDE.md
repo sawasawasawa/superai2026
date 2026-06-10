@@ -1,60 +1,65 @@
 # CLAUDE.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for Claude Code (claude.ai/code) when working in this repository.
 
 ## What this repo is
 
-Working directory for **SuperAI NEXT 2026** — a 36h agentic-AI hackathon at Marina Bay Sands (hack 12pm Tue 9 Jun → submit 11:59pm Wed 10 Jun, demos Thu 11 Jun). Solo entry by Kuan.
+**Relevnt**, a wearable second brain for real conversations, built for the SuperAI NEXT 2026 hackathon (36h agentic AI, Marina Bay Sands). It is a working, deployed product, not a planning repo. Start with [README.md](./README.md), then [AGENTIC_ARCHITECTURE.md](./AGENTIC_ARCHITECTURE.md) and [infra/ARCHITECTURE.md](./infra/ARCHITECTURE.md).
 
-It is **mostly planning prose, not a software codebase**. The docs are the source of truth and were produced by multi-agent ideation/red-team/research passes — read them before proposing changes. There are two distinct deliverables tracked here:
+The conversation loop: **Prep** (Scout researches the person via Exa, Briefer drafts a brief + checklist) to **Assistant** (record, live transcribe, Live Copilot nudges, then a post-call analyze + verdict) to **Knowledgebase** (a shared store you chat with via grounded RAG).
 
-1. **Mise** — the *chosen* hackathon software build (no code written yet; spec only).
-2. **BUAYA case** (`buaya_case/`) — the *only* actual code: a parametric 3D-printable pendant case. This is the physical prop, separate from the software entry.
+## Codename: the product is Relevnt, the AWS stack stays `buaya`
 
-## The documents (read in this order)
+The product was prototyped under the codename `buaya` (crocodile). User-facing names are **Relevnt**. The AWS layer keeps the original slug on purpose, because those are live deployed identifiers and renaming them would rebuild running infrastructure. **Do not rename these:**
 
-| File | Role | Read it to know |
-|------|------|-----------------|
-| `HACKATHON_CRITERIA.md` | Hard constraints | Judging dims, mandatory **Agentic Architecture Disclosure**, deadline, slide rules (.ppt/.keynote only, live demos banned → embed a screen recording), prize tracks (Top 5, Best use of Exa, Best use of Stripe). |
-| `MISE.md` | The chosen concept | Post-call back-office closed loop: `CALL_ENDED` event → agent fleet → **eval-gate** → human approve → company-brain write. The "one thing to get right" is the grounding gate + before/after number. |
-| `SUBMISSION.md` | The plan of record | Reverse timeline (T-0 backward), end-state deliverables, the mandatory disclosure text, cut-line discipline. **This supersedes the others where they conflict** — it's the assembled spec. |
-| `BUILD_IDEA.md` | Superseded prior winner | The BUAYA *software* concept (the snitch pendant) + Cassandra hedge. The pivot to Mise replaced this as the software build; BUAYA survives only as the physical case. Don't build from here without checking it's still current. |
-| `RESEARCH_CLOSED_LOOPS.md` | Evidence base | What's provable vs. hype about event-driven closed loops. Constrains honest claims in the disclosure (e.g. "it learns every run" is unverified — don't claim it). |
+- CloudFormation stack `BuayaStack`; constructs `BuayaWs`, `BuayaHttp`, `BuayaUsers`, `BuayaEvents`, `BuayaPrep`.
+- Files `infra/lib/buaya-stack.ts`, `infra/bin/buaya.ts`, and the `infra/cdk.json` path to them.
+- Secret paths `buaya/exa-api-key`, `buaya/elevenlabs-api-key`, `buaya/stripe-api-key`.
+- Frontend config globals `window.BUAYA_API` / `BUAYA_WS` / `BUAYA_BUCKET` / `BUAYA_CREDS` / `BUAYA_USERS` (the contract with the deployed `config.js`), the `buaya_user` cookie, the `buaya_outbox` key, and the `userId: 'buaya'` data key (this is Mateusz's recorder id, tied to existing DynamoDB rows).
+- The `web/public/buaya.css` filename and the diagram/asset filenames under `docs/`.
 
-### Non-negotiables for the software build (from the red-team — do not cut)
-The visible **eval-gate rejection** of a slop draft · a golden set with **known-bad cases** · a transcript-grounded **before/after number** · the honesty footer. These four are the differentiation; everything else (AWS deploy, live Stripe, live voice) is droppable under the cut-line.
+Everything a human reads (titles, UI copy, prose, diagram labels) is Relevnt.
 
-### Hard reality-checks baked into the plan
-- **Stripe Issuing is not available to a SG account** — money beats must use PaymentIntents auth/capture, not card issuing.
-- **Bedrock OpenAI models (gpt-5.5 / gpt-5.4) are US-region only** — ~200-250ms trans-Pacific RTT per call; collapse chains, pin region.
-- Build for the **recorded reel**, not a flawless live system (live demos are banned anyway).
+## Structure
 
-## BUAYA case (the only code)
+- `web/` Vite single page app, deployed on Vercel. `index.html` is the raw streaming recorder; `app.html` is the Relevnt product (3 screens + Wall chat). App code is in `web/src/app/` (`main.js`, `convo.js`, `api.js`, `capture.js`, `record.js`, `icons.js`). `middleware.ts` is HTTP Basic Auth via Vercel Edge.
+- `infra/` AWS CDK (TypeScript). The whole stack is `lib/buaya-stack.ts`; all handlers (agents + API + the async transcribe/analyze pipeline) are in `lambda/`.
+- `docs/` the design doc and architecture diagrams.
+- `buaya_case/` the parametric 3D printable pendant case (the physical prop).
 
-Parametric 3D model of a crocodile pendant case for the **DJI Mic Mini transmitter** (26.55 × 26.06 × 15.96 mm). Built with `trimesh` CSG primitives — fully parametric, watertight, single-piece, print-ready. All tunable dimensions are constants at the top of `croc_case.py`.
+## Build and run
 
+Frontend:
 ```bash
-# regenerate the STL + preview render (writes BUAYA_DJI_MicMini_Case.stl + BUAYA_preview.png)
-./.venv-cad/bin/python buaya_case/croc_case.py
-
-# render a fit cross-section to verify the mic seats correctly
-./.venv-cad/bin/python buaya_case/sections.py
-
-# standalone preview render
-./.venv-cad/bin/python buaya_case/preview.py
+cd web && npm install
+cp config.example.js public/config.js   # temp creds + HttpApiUrl; gitignored, never commit
+npm run dev                             # http://localhost:5173/app.html
+npm run build                           # vite build (must pass before shipping)
 ```
 
-The CAD venv is `.venv-cad/` (already provisioned — `numpy` + `trimesh`). Always invoke its interpreter directly as shown; do not rely on an activated shell.
+Backend (AWS CDK):
+```bash
+cd infra && npm install
+npx cdk deploy --profile superai2026    # account 766819245064, us-west-2
+npx cdk deploy --hotswap --profile superai2026   # code-only Lambda changes in seconds
+```
 
-**Tuning the fit** — edit the constants block at the top of `croc_case.py`, then re-run:
-- `CLEAR` (0.6) — slide-fit clearance per side; mic too tight/loose.
-- `BACK_T` (1.6) — thickness of the thin back panel the mic's clip clamps onto (the latch mechanism). Tune to the clip gap.
-- `EYE_X` / `EYE_Z` — move the pupil bores to sit over the real status LEDs.
-- `ADD_BAIL` (False) — set True to add a lanyard loop.
+Use the `superai2026` AWS profile; the default profile is a different account and fails. Bedrock model access must be enabled once per account in the console. Lambdas are bundled as plain assets (no esbuild), runtime Node 20.
 
-See `buaya_case/README.md` for the full fit/print guide.
+Physical case (CAD venv is `.venv-cad/`, already provisioned with numpy + trimesh):
+```bash
+./.venv-cad/bin/python buaya_case/croc_case.py   # writes the STL + preview
+```
+Tune the fit via the constants block at the top of `croc_case.py`. See `buaya_case/README.md`.
 
-## Notes
+## Honesty guardrails (keep claims grounded)
 
-- **No git repo** and **no software code yet** for Mise — if you start the build, the plan-of-record file tree is in `SUBMISSION.md` (`mise-postcall`: Bun/TS fleet + eval-gate + Vercel UI, Python call-surface reusing `call-copilot`).
-- Mise reuses existing assets outside this repo: `call-copilot` (Python audio/transcript loop), `agency-product-0/customers/gp/` (the company-brain target + the Laurent test transcript), and `claude-evals` (the eval-gate *pattern* only — its graders are tax-doc classifiers, not reusable for open-set post-call generation).
+- The Step Functions courtroom (Watcher/Prosecutor/Judge) is orchestration scaffolding; the real analysis and verdict run in one Lambda, `AnalyzeFn`. Do not claim an autonomous multi-agent courtroom.
+- Relevnt does not learn or self improve between runs.
+- ElevenLabs (spoken verdict) and Stripe (charge on a guilty verdict) are reserved: secret slots and UI affordances exist, the calls are not wired.
+- Bedrock Claude is intermittently denied in the sandbox; the RAG path runs on Titan embeddings + Nova generation with model fallbacks throughout.
+
+## Conventions
+
+- No em dashes or en dashes in any output (prose, code, comments, commits).
+- Never commit secrets. `web/public/config.js`, `.env`, creds, and `MEMORY/` are gitignored.

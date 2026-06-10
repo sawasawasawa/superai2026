@@ -14,7 +14,7 @@ export default defineConfig({
   build: {
     rollupOptions: {
       input: {
-        // recorder (untouched) + the BUAYA product app (the handoff screens)
+        // recorder (untouched) + the Relevnt product app (the handoff screens)
         main: 'index.html',
         app: 'app.html',
       },
