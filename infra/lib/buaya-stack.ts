@@ -4,8 +4,6 @@ import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
-import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3n from 'aws-cdk-lib/aws-s3-notifications';
@@ -18,15 +16,13 @@ import { WebSocketLambdaIntegration, HttpLambdaIntegration } from 'aws-cdk-lib/a
  * BUAYA core-first stack.
  *
  * What deploys today (all stable aws-cdk-lib constructs):
- *   - WebSocket API  -> ingest transcripts + push verdicts back to the client
- *   - DynamoDB       -> connectionId -> userId mapping for the push
- *   - Step Functions -> the courtroom: Watcher -> (Choice) -> Prosecutor -> Judge -> Push
- *   - Lambdas        -> one per agent (STUBBED logic; real logic is a TODO in lambda/*.ts)
- *   - Secrets        -> empty entries for Exa / ElevenLabs / Stripe keys (set values after deploy)
+ *   - HTTP + WebSocket APIs -> the app surface + the live Copilot (bind + per-tick suggestions)
+ *   - DynamoDB       -> events (the shared knowledgebase), users, prep sessions, WS connections
+ *   - Lambdas        -> one per capability (real logic in lambda/*.js)
+ *   - Secrets        -> Exa key (live); Stripe key reserved for a future lie-tax beat
  *   - IAM            -> bedrock:Invoke* on the agent roles
  *
- * What is layered in NEXT (see README): AgentCore Memory + S3 Vectors (blackboard/recall),
- * real Bedrock + Exa calls, Transcribe streaming, optional Bailiff -> Stripe.
+ * Async path: recording -> S3 -> Transcribe -> Analyze -> embed into the knowledgebase.
  */
 export class BuayaStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -34,8 +30,7 @@ export class BuayaStack extends cdk.Stack {
 
     // --- Secrets (created empty; set the values once with `aws secretsmanager put-secret-value`) ---
     const exaSecret = new secretsmanager.Secret(this, 'ExaApiKey', { secretName: 'buaya/exa-api-key' });
-    const elevenLabsSecret = new secretsmanager.Secret(this, 'ElevenLabsApiKey', { secretName: 'buaya/elevenlabs-api-key' });
-    // Stripe is optional (the lie-tax). Secret is created so the Bailiff can be added later without a redeploy churn.
+    // Stripe is reserved (a future "lie-tax" beat). Secret is created so it can be wired later without a redeploy churn.
     new secretsmanager.Secret(this, 'StripeApiKey', { secretName: 'buaya/stripe-api-key' });
 
     // --- Connections table: WebSocket connectionId -> userId (for realtime push) ---
@@ -83,45 +78,9 @@ export class BuayaStack extends cdk.Stack {
         environment: env,
       });
 
-    // --- Agent Lambdas (STUBBED; see lambda/*.ts for the TODO hooks) ---
-    const watcherFn = makeFn('WatcherFn', 'watcher');
-    const prosecutorFn = makeFn('ProsecutorFn', 'prosecutor', { EXA_SECRET_ARN: exaSecret.secretArn });
-    const judgeFn = makeFn('JudgeFn', 'judge', { ELEVENLABS_SECRET_ARN: elevenLabsSecret.secretArn });
-    prosecutorFn.addToRolePolicy(bedrockInvoke);
-    judgeFn.addToRolePolicy(bedrockInvoke);
-    exaSecret.grantRead(prosecutorFn);
-    elevenLabsSecret.grantRead(judgeFn);
-
     // Scout: Exa-powered person discovery + disambiguation (invoked by prep.js, no HTTP route).
     const scoutFn = makeFn('ScoutFn', 'scout', { EXA_SECRET_ARN: exaSecret.secretArn });
     exaSecret.grantRead(scoutFn);
-
-    // --- Push Lambda: posts the verdict back over the WebSocket (CALLBACK_URL wired after the API exists) ---
-    const pushFn = makeFn('PushFn', 'push', { TABLE_NAME: connections.tableName });
-    connections.grantReadData(pushFn);
-
-    // --- Step Functions: the courtroom ---
-    const watcher = new tasks.LambdaInvoke(this, 'Watcher', { lambdaFunction: watcherFn, outputPath: '$.Payload' });
-    const prosecutor = new tasks.LambdaInvoke(this, 'Prosecutor', { lambdaFunction: prosecutorFn, outputPath: '$.Payload' });
-    const judge = new tasks.LambdaInvoke(this, 'Judge', { lambdaFunction: judgeFn, outputPath: '$.Payload' });
-    const push = new tasks.LambdaInvoke(this, 'Push', { lambdaFunction: pushFn, outputPath: '$.Payload' });
-    const noCase = new sfn.Pass(this, 'NoCaseOpened');
-
-    const courtroom = watcher.next(
-      new sfn.Choice(this, 'WorthProsecuting')
-        .when(sfn.Condition.booleanEquals('$.openCase', true), prosecutor.next(judge).next(push))
-        .otherwise(noCase),
-    );
-
-    const stateMachine = new sfn.StateMachine(this, 'CourtroomSM', {
-      definitionBody: sfn.DefinitionBody.fromChainable(courtroom),
-      timeout: cdk.Duration.minutes(5),
-    });
-
-    // --- Ingest Lambda: WebSocket default route starts a courtroom execution per transcript ---
-    const ingestFn = makeFn('IngestFn', 'ingest');
-    stateMachine.grantStartExecution(ingestFn);
-    ingestFn.addEnvironment('STATE_MACHINE_ARN', stateMachine.stateMachineArn);
 
     // --- Connection lifecycle Lambdas ---
     const connectFn = makeFn('ConnectFn', 'ws-connect', { TABLE_NAME: connections.tableName });
@@ -133,7 +92,6 @@ export class BuayaStack extends cdk.Stack {
     const wsApi = new WebSocketApi(this, 'BuayaWs', {
       connectRouteOptions: { integration: new WebSocketLambdaIntegration('ConnectInt', connectFn) },
       disconnectRouteOptions: { integration: new WebSocketLambdaIntegration('DisconnectInt', disconnectFn) },
-      defaultRouteOptions: { integration: new WebSocketLambdaIntegration('DefaultInt', ingestFn) },
     });
     const stage = new WebSocketStage(this, 'BuayaWsStage', {
       webSocketApi: wsApi,
@@ -141,12 +99,6 @@ export class BuayaStack extends cdk.Stack {
       autoDeploy: true,
     });
 
-    // Wire the push Lambda back to the WebSocket management endpoint.
-    pushFn.addEnvironment(
-      'CALLBACK_URL',
-      `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
-    );
-    wsApi.grantManageConnections(pushFn);
 
     // --- Per-user profiles + event timeline (the blackboard), exposed via an HTTP API ---
     const usersTable = new dynamodb.Table(this, 'BuayaUsers', {
@@ -225,7 +177,7 @@ export class BuayaStack extends cdk.Stack {
     wsApi.addRoute('bind', { integration: new WebSocketLambdaIntegration('BindInt', wsBindFn) });
     wsApi.addRoute('copilot', { integration: new WebSocketLambdaIntegration('CopilotInt', copilotFn) });
 
-    // The Copilot pushes ticks straight back over the WebSocket (same pattern as pushFn).
+    // The Copilot pushes ticks straight back over the WebSocket via the management endpoint.
     copilotFn.addEnvironment(
       'CALLBACK_URL',
       `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
@@ -413,7 +365,6 @@ export class BuayaStack extends cdk.Stack {
       value: `wss://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
       description: 'Connect the iPhone app / wall here; send {"transcript":"..."} on the default route',
     });
-    new cdk.CfnOutput(this, 'StateMachineArn', { value: stateMachine.stateMachineArn });
     new cdk.CfnOutput(this, 'RecordingsBucket', {
       value: recordings.bucketName,
       description: 'Browser PUTs recordings/{userId}/{sessionTs}.wav here; set as window.BUAYA_BUCKET',
