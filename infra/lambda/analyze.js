@@ -1,7 +1,7 @@
 const { TranscribeClient, GetTranscriptionJobCommand } = require('@aws-sdk/client-transcribe');
 const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
 const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
-const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } = require('@aws-sdk/client-bedrock-runtime');
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, GetCommand, PutCommand } = require('@aws-sdk/lib-dynamodb');
 
@@ -11,6 +11,7 @@ const sm = new SecretsManagerClient({});
 const br = new BedrockRuntimeClient({});
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
+const EMBED_MODEL = process.env.EMBED_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
 const KNOWN_SPEAKERS = (process.env.KNOWN_SPEAKERS || 'Mateusz,Megan,Stephane,Kuan').split(',').map((s) => s.trim()).filter(Boolean);
 
@@ -109,6 +110,13 @@ exports.handler = async (event) => {
     }
   } catch (e) { console.error('name derive failed', e && e.name); }
 
+  // Titan embedding (best-effort: a failure here never blocks writing the transcript row).
+  let embedding;
+  try {
+    const embedSrc = [enrich.summary || '', (enrich.topics || []).join(' '), cleanText].join(' ').slice(0, 8000);
+    embedding = await embed(embedSrc);
+  } catch (e) { console.error('embed failed (non-fatal)', e && e.name); }
+
   const item = {
     ...existing,
     userId,
@@ -132,6 +140,9 @@ exports.handler = async (event) => {
       verdict,
     },
     analyzedAt: Date.now(),
+    embedding,
+    embedModel: embedding ? EMBED_MODEL : undefined,
+    embeddedAt: embedding ? Date.now() : undefined,
   };
   await ddb.send(new PutCommand({ TableName: process.env.EVENTS_TABLE, Item: item }));
   console.log('upgraded row', userId, sessionTs, 'verdict', verdict && verdict.verdict);
@@ -139,6 +150,17 @@ exports.handler = async (event) => {
 };
 
 // --- helpers ---
+
+// Amazon Titan Text Embeddings V2. Reliable (Amazon model, not Marketplace). Best-effort.
+async function embed(text) {
+  const body = JSON.stringify({ inputText: String(text).slice(0, 8000), dimensions: 512, normalize: true });
+  const r = await sendWithRetry(new InvokeModelCommand({
+    modelId: EMBED_MODEL, contentType: 'application/json', accept: 'application/json', body,
+  }));
+  const out = JSON.parse(Buffer.from(r.body).toString());
+  return out.embedding; // number[512]
+}
+
 async function converse(prompt, maxTokens) {
   const mk = (modelId) => new ConverseCommand({
     modelId,

@@ -236,6 +236,33 @@ export class BuayaStack extends cdk.Stack {
     eventsTable.grantReadData(searchEventsFn);
     httpApi.addRoutes({ path: '/search', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SearchInt', searchEventsFn) });
 
+    // Semantic search (the meaning-based counterpart to keyword /search). Amazon Titan Text
+    // Embeddings V2 embeds the query, then an in-Lambda cosine scan over the stored row vectors
+    // returns kNN. Tonight path is the cosine scan; Amazon S3 Vectors (managed kNN index) is the
+    // roadmap upgrade, not built yet.
+    const semanticFn = makeFn('SemanticFn', 'semantic-search', {
+      EVENTS_TABLE: eventsTable.tableName,
+      EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+    }, { timeout: cdk.Duration.seconds(30), memorySize: 512 });
+    semanticFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadData(semanticFn);
+    httpApi.addRoutes({ path: '/semantic', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('SemanticInt', semanticFn) });
+
+    // RAG "ask your conversations": embed the question, retrieve (semantic or time-windowed),
+    // generate a grounded, cited answer over the team's shared knowledgebase. Generation is pinned
+    // to Amazon Nova Pro (reliable), NOT the flaky Opus default, with Nova Lite as fallback; Titan
+    // v2 handles the embeddings. The grounding gate lives inside ask.js (drops uncited claims);
+    // Amazon Bedrock Guardrails is the managed-version roadmap, not built yet.
+    const askFn = makeFn('AskFn', 'ask', {
+      EVENTS_TABLE: eventsTable.tableName,
+      EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
+      MODEL_ID: 'us.amazon.nova-pro-v1:0',
+      FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
+    }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
+    askFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadData(askFn);
+    httpApi.addRoutes({ path: '/ask', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('AskInt', askFn) });
+
     // Conversation prep: Scout + Brief + editable checklist, all in one Lambda.
     httpApi.addRoutes({ path: '/prep', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepInt', prepFn) });
     httpApi.addRoutes({ path: '/prep/{id}/resolve-person', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('PrepResolveInt', prepFn) });
@@ -315,6 +342,9 @@ export class BuayaStack extends cdk.Stack {
         EVENTS_TABLE: eventsTable.tableName,
         RECORDINGS_BUCKET: recordings.bucketName,
         MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+        // Amazon Titan Text Embeddings V2: reliable (Amazon model, not Marketplace).
+        // analyze.js embeds each row best-effort so /semantic and /ask can do kNN.
+        EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
         EXA_SECRET_ARN: exaSecret.secretArn,
       },
       { timeout: cdk.Duration.minutes(2), memorySize: 512 },

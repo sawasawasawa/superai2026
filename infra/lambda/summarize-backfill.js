@@ -1,11 +1,12 @@
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand, UpdateCommand } = require('@aws-sdk/lib-dynamodb');
-const { BedrockRuntimeClient, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { BedrockRuntimeClient, ConverseCommand, InvokeModelCommand } = require('@aws-sdk/client-bedrock-runtime');
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}), { marshallOptions: { removeUndefinedValues: true } });
 const br = new BedrockRuntimeClient({});
 const MODEL = process.env.MODEL_ID || 'us.anthropic.claude-opus-4-6-v1';
 const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
+const EMBED_MODEL = process.env.EMBED_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 
 // Maintenance Lambda. Modes:
 //   default          -> tag rows: analysis.{summary, topics, words, preview, model}
@@ -106,6 +107,15 @@ async function deriveNames(diarizedText, ownerHint) {
   return out;
 }
 
+// Amazon Titan Text Embeddings V2. 512-dim normalized. Reliable Amazon model.
+async function embed(text) {
+  const body = JSON.stringify({ inputText: String(text).slice(0, 8000), dimensions: 512, normalize: true });
+  const r = await br.send(new InvokeModelCommand({
+    modelId: EMBED_MODEL, contentType: 'application/json', accept: 'application/json', body,
+  }));
+  return JSON.parse(Buffer.from(r.body).toString()).embedding; // number[512]
+}
+
 exports.handler = async (event = {}) => {
   const dry = !!event.dry;
   const limit = event.limit ? Number(event.limit) : Infinity;
@@ -185,6 +195,35 @@ exports.handler = async (event = {}) => {
       } catch (e) { failed++; console.error('names failed', it.userId, it.ts, e && e.name); }
     }
     const result = { mode: 'names', scanned: items.length, needed: todo.length, done, failed, dry, samples };
+    console.log(JSON.stringify(result));
+    return result;
+  }
+
+  // --- embed mode: compute Titan embeddings for rows that have analysis but no embedding ---
+  if (event.mode === 'embed') {
+    const force = !!event.force;
+    const todo = items.filter((it) =>
+      isTranscript(it) && it.analysis && (force || !it.embedding));
+    let done = 0, failed = 0;
+    for (const it of todo) {
+      if (done >= limit) break;
+      try {
+        const summary = (it.analysis && it.analysis.summary) || '';
+        const topics = Array.isArray(it.analysis && it.analysis.topics) ? it.analysis.topics.join(' ') : '';
+        const embedSrc = [summary, topics, String(it.text || '')].join(' ').slice(0, 8000);
+        const vec = await embed(embedSrc);
+        if (!dry) {
+          await ddb.send(new UpdateCommand({
+            TableName: process.env.EVENTS_TABLE,
+            Key: { userId: it.userId, ts: Number(it.ts) },
+            UpdateExpression: 'SET embedding = :e, embedModel = :m, embeddedAt = :t',
+            ExpressionAttributeValues: { ':e': vec, ':m': EMBED_MODEL, ':t': Date.now() },
+          }));
+        }
+        done++;
+      } catch (e) { failed++; console.error('embed failed', it.userId, it.ts, e && e.name); }
+    }
+    const result = { mode: 'embed', scanned: items.length, needed: todo.length, done, failed, dry };
     console.log(JSON.stringify(result));
     return result;
   }
