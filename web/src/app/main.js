@@ -6,11 +6,18 @@
 
 import { Ic, tabBar, appBar, honesty } from './icons.js';
 import * as api from './api.js';
+import { convoHtml, mountConvo, transcriptContent } from './convo.js';
 
 const root = document.getElementById('root');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const $ = (sel) => root.querySelector(sel);
 const $$ = (sel) => Array.from(root.querySelectorAll(sel));
+
+// userId -> teammate name (the person who recorded the conversation), for the Wall + cards.
+const TEAM = { buaya: 'Mateusz', megan: 'Megan', stephane: 'Stephane', kuan: 'Kuan' };
+const recorderName = (uid) => TEAM[uid] || uid || 'someone';
+const fmtDate = (ts) => { try { return new Date(Number(ts)).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }); } catch { return ''; } };
+const scrollThread = () => requestAnimationFrame(() => { const t = $('.chat-thread'); if (t) t.scrollTop = t.scrollHeight; });
 
 const state = {
   userId: (typeof localStorage !== 'undefined' && localStorage.getItem('buaya_userId')) || 'kuan',
@@ -22,6 +29,9 @@ const state = {
   prep: { phase: 'input', sessionId: null, candidates: null, dossier: null, briefing: '', checklist: [], error: '' },
   live: { phase: 'idle', ctrl: null, direction: '', suggestions: [], nudgeTimer: null, time: 0, clockTimer: null, transcript: '' },
   record: { phase: 'idle', ctrl: null, time: 0, clock: null, ts: 0, error: '', key: '', durationMs: 0, transcript: '' },
+  chat: { active: false, turns: [], pending: false, cardsExpanded: false }, // Wall: ask-the-KB RAG chat
+  convo: null, // Wall: diarized transcript detail screen state
+  convoPeek: null, // Wall: source-chip transcript popover (sheet)
 };
 
 // ---------- shell / router ----------
@@ -55,6 +65,14 @@ root.addEventListener('click', (e) => {
   if (act) {
     const fn = ACTIONS[act.getAttribute('data-action')];
     if (fn) fn(act, e);
+  }
+});
+
+// Enter in the Wall ask box submits the question (single-line input).
+root.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && e.target && e.target.id === 'wl-q') {
+    e.preventDefault();
+    if (ACTIONS.wallAsk) ACTIONS.wallAsk();
   }
 });
 
@@ -192,8 +210,12 @@ function prepHtml() {
   }
   if (p.phase === 'briefing') {
     const d = p.dossier || {};
-    const recent = (d.recent || []).map((r) => `<div class="point" style="padding:3px 0"><span class="q">.</span><span>${esc(r)}</span></div>`).join('');
-    const sources = (d.sources || []).map((s) => `<span class="cite-link" style="padding:0;border:none">${Ic.link({})} ${esc(prettyUrl(s.url) || s.title)}</span>`).join('');
+    // SOURCES: clickable links, deduped by url. (RECENT removed: the people-search backend
+    // returns profile-title variants of the name there, which are redundant and not clickable.)
+    const seenUrl = new Set();
+    const srcList = (d.sources || []).filter((s) => s && s.url && !seenUrl.has(s.url) && seenUrl.add(s.url));
+    const href = (u) => (/^https?:\/\//.test(u) ? u : 'https://' + u);
+    const sources = srcList.map((s) => `<a class="cite-link" href="${esc(href(s.url))}" target="_blank" rel="noopener" style="padding:0;border:none;text-decoration:none">${Ic.link({})} ${esc(prettyUrl(s.url) || s.title)}</a>`).join('');
     const items = p.checklist.map((it, i) => `
       <div class="cl-item${it.status === 'done' ? ' is-done' : ''}">
         <div class="cl-box${it.status === 'done' ? ' cl-box--done' : ''}" data-action="toggleItem" data-i="${i}">${it.status === 'done' ? Ic.check({ w: 13, h: 13 }) : ''}</div>
@@ -201,13 +223,21 @@ function prepHtml() {
         <button class="cl-rm" data-action="removeItem" data-i="${i}" aria-label="Remove item">&times;</button></div>`).join('');
     return `<div class="screen">${safeTop}${appBar('Briefing', { id: state.userId, right: '<div class="pill pill--done"><span class="dot"></span>ready</div>' })}
       <div class="body body--scroll" style="padding-top:0">
-        <div class="exa"><div class="exa-top"><div class="exa-avatar">${esc((d.name || 'W').trim()[0])}</div>
-          <div class="grow"><div class="exa-name">${esc(d.name || state.prepInput.name)}</div>
-            <div class="exa-role">${esc([d.role, d.company].filter(Boolean).join(' . '))}</div>
-            ${d.sources && d.sources[0] ? `<div class="exa-url">${Ic.link({})} ${esc(prettyUrl(d.sources[0].url))}</div>` : ''}</div></div>
+        <div class="exa">
+          <div class="exa-top" data-action="toggleDossier" style="cursor:pointer">
+            ${p.personImage
+              ? `<img class="cand-photo" src="${esc(p.personImage)}" alt="" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'"/><div class="exa-avatar" style="display:none">${esc((d.name || 'W').trim()[0])}</div>`
+              : `<div class="exa-avatar">${esc((d.name || 'W').trim()[0])}</div>`}
+            <div class="grow" style="min-width:0">
+              <div class="exa-name">${esc(d.name || state.prepInput.name)}</div>
+              <div class="exa-role">${esc([d.role, d.company].filter(Boolean).join(' . ')) || 'public professional info'}</div>
+            </div>
+            <span class="cand-pick" style="transform:${p.dossierOpen ? 'rotate(90deg)' : 'none'};transition:transform .15s">${Ic.chevron({})}</span>
+          </div>
+          ${p.dossierOpen ? `
           <div class="exa-snippet">${esc(d.summary || 'No summary returned.')}</div>
-          ${recent ? `<div style="padding:0 15px 13px"><div class="kicker" style="margin-bottom:7px">RECENT</div>${recent}</div>` : ''}
-          ${sources ? `<div class="exa-foot" style="flex-wrap:wrap;gap:10px"><span class="exa-src">${Ic.spark({ style: 'fill:var(--purple)' })} sources</span>${sources}</div>` : ''}</div>
+          ${sources ? `<div class="exa-foot" style="flex-wrap:wrap;gap:10px"><span class="exa-src">${Ic.spark({ style: 'fill:var(--purple)' })} sources</span>${sources}</div>` : ''}` : ''}
+        </div>
         ${p.briefing ? `<div class="card" style="padding:13px 15px;background:var(--purple-tint);border:1px solid rgba(74,20,140,.18)">
           <div class="kicker" style="color:var(--purple);margin-bottom:6px">YOUR ANGLE</div>
           <div class="summary" style="font-size:15.5px">${esc(p.briefing)}</div></div>` : ''}
@@ -331,17 +361,23 @@ function liveHtml() {
         <button class="btn btn--stop btn--block" data-action="endLive">End conversation</button>
       </div></div>${tabBar('live')}</div>`;
   }
-  // steady / nudge
-  const nudge = l.nudge ? `<div class="nudge"><div class="nudge-top">${Ic.spark({ w: 14, h: 14, style: 'fill:var(--purple)' })}<span class="nudge-tag">now's the moment</span></div>
+  // steady / nudge - calm, fixed-height sections; only the checklist scrolls.
+  // Guidance slot shows the nudge when it matters, otherwise at most two questions.
+  const nudgeCard = l.nudge ? `<div class="nudge"><div class="nudge-top">${Ic.spark({ w: 14, h: 14, style: 'fill:var(--purple)' })}<span class="nudge-tag">now's the moment</span></div>
     <div class="nudge-text">${esc(l.nudge.text)}</div><div class="nudge-reason">${Ic.arrow({ w: 13, h: 13 })} ${esc(l.nudge.reason || '')}</div><div class="nudge-timer"></div></div>` : '';
-  return `<div class="screen">${safeTop}<div class="body copilot" style="padding-top:8px">
-    ${listening(l.mic ? 'listening (mic)' : 'listening', !!l.mic && !l.nudge)}
-    ${heading(l.direction, l.directionChanged, l.directionFrom)}
-    ${nudge}
-    <div><div class="row between" style="margin-bottom:2px"><span class="kicker">CHECKLIST</span><span class="kicker">${doneCount} / ${checklist.length}</span></div>
-      <div class="checklist cl--live">${items(true)}</div></div>
-    ${suggs ? `<div><div class="sugg-head" style="margin-bottom:8px"><span class="kicker">SUGGESTED</span><span class="kicker" style="color:var(--ink-3)">quietly updating</span></div><div class="suggs">${suggs}</div></div>` : ''}
-    <div class="row" style="gap:10px;margin-top:auto">
+  const suggCards = (l.suggestions || []).slice(0, 2).map((q) => `<div class="sugg"><span class="q">Q.</span><span>${esc(q)}</span></div>`).join('');
+  const guide = l.nudge
+    ? nudgeCard
+    : `<div class="kicker" style="margin-bottom:7px">SUGGESTED</div>${suggCards || '<p class="hint" style="margin:0">Listening. A guiding question will appear here when it helps.</p>'}`;
+  return `<div class="screen">${safeTop}<div class="body copilot copilot--fixed">
+    <div class="live-listen">${listening(l.mic ? 'listening (mic)' : 'listening', !!l.mic && !l.nudge)}</div>
+    <div class="live-head">${heading(l.direction, l.directionChanged, l.directionFrom)}</div>
+    <div class="live-guide">${guide}</div>
+    <div class="live-list">
+      <div class="row between" style="margin-bottom:4px"><span class="kicker">CHECKLIST</span><span class="kicker">${doneCount} / ${checklist.length}</span></div>
+      <div class="checklist cl--live live-list-scroll">${items(true)}</div>
+    </div>
+    <div class="row live-actions" style="gap:10px">
       <button class="btn btn--ghost grow" data-action="${l.mic ? 'stopMic' : 'useMic'}">${Ic.mic({ w: 16, h: 16 })} ${l.mic ? 'Stop' : 'Mic'}</button>
       <button class="btn btn--stop grow" data-action="endLive">End</button></div>
     </div>${tabBar('live')}</div>`;
@@ -383,35 +419,88 @@ function ensureCopilot() {
 // =====================================================================
 // SCREEN 4 - WALL (postprocess / knowledgebase view)
 // =====================================================================
+// People-name + topic chips, small date, no avatar; the whole card opens the diarized transcript.
+function metCard(m) {
+  const people = m.people.map((p) => `<span class="chip chip--person">${esc(p)}</span>`).join('');
+  const topics = m.topics.map((t) => `<span class="chip chip--topic">${esc(t)}</span>`).join('');
+  const tags = (people || topics) ? `<div class="met-tags">${people}${topics}</div>` : '';
+  return `<div class="met met--card" data-action="openConvo" data-user="${esc(m.userId)}" data-ts="${m.ts}">
+    <div class="met-top"><span class="met-rec">${esc(m.recorder)}</span><span class="met-date">${esc(fmtDate(m.ts))}</span></div>
+    ${m.summary ? `<div class="met-sum">${esc(m.summary)}</div>` : ''}${tags}</div>`;
+}
+
+// One message in the ask-the-knowledgebase chat: a question, a grounded answer (sources + scope
+// footer), a pending placeholder, or an error.
+function chatBubble(t) {
+  if (t.role === 'user') return `<div class="msg msg--user"><div class="bubble bubble--user">${esc(t.text)}</div></div>`;
+  if (t.pending) return `<div class="msg msg--ai"><div class="bubble bubble--ai"><span class="dots"><i></i><i></i><i></i></span></div></div>`;
+  if (t.role === 'error') return `<div class="msg msg--ai"><div class="bubble bubble--err">${Ic.alert({ w: 13, h: 13 })} ${esc(t.text)}</div></div>`;
+  const src = (t.sources || []).slice(0, 6).map((s) => `<span class="src-chip" data-action="peekConvo" data-user="${esc(s.userId || '')}" data-ts="${s.ts || ''}">${esc(s.who || s.userId || 'source')}${s.day ? ' . ' + esc(s.day) : ''}</span>`).join('');
+  // strip inline [ts=NUMBER] citation markers; grounding is shown by the source chips below.
+  const answerText = String(t.text || '').replace(/\s*\[ts=\d+\]/g, '');
+  return `<div class="msg msg--ai"><div class="bubble bubble--ai">${esc(answerText)}</div>${src ? `<div class="src-row">${src}</div>` : ''}${t.footer ? `<div class="bubble-foot">${Ic.spark({ w: 10, h: 10, style: 'fill:var(--ink-3)' })} ${esc(t.footer)}</div>` : ''}</div>`;
+}
+
+// The transcript popover (a sheet) shown when a source chip in the chat is tapped.
+function convoPeekSheet(peek) {
+  let inner;
+  if (peek.phase === 'error') inner = `<p class="hint" style="margin:0">Could not load this conversation. ${esc(peek.error || '')}</p>`;
+  else if (peek.phase !== 'ready' || !peek.ev) inner = '<div class="analyzing" style="color:var(--ink-3)"><span class="spin"></span> loading transcript...</div>';
+  else inner = transcriptContent(peek.ev, peek.userId);
+  return `<div class="sheet">
+    <div class="sheet-scrim" data-action="closePeek"></div>
+    <div class="sheet-card">
+      <div class="row between" style="margin-bottom:10px"><div class="kicker">CONVERSATION</div><button class="btn btn--sm btn--ghost" data-action="closePeek">Close</button></div>
+      ${inner}
+    </div></div>`;
+}
+
 function wallHtml() {
   const w = state.wall || { phase: 'loading', people: [], error: '' };
-  const header = appBar('Wall', { id: state.userId });
+  const c = state.chat;
   if (w.phase === 'loading') {
-    return `<div class="screen">${safeTop}${header}<div class="body"><div class="analyzing" style="color:var(--ink-3)"><span class="spin"></span> loading people you met...</div></div>${tabBar('wall')}</div>`;
+    return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId })}<div class="body"><div class="analyzing" style="color:var(--ink-3)"><span class="spin"></span> loading conversations...</div></div>${tabBar('wall')}</div>`;
   }
-  const people = (w.people || []);
-  const rows = people.map((m) => `<div class="met"><div class="exa-avatar" style="width:38px;height:38px;border-radius:11px;font-size:15px">${esc((m.title || m.who || m.summary || '?').trim()[0] || '?')}</div>
-    <div class="grow" style="min-width:0"><div class="met-name">${esc(m.title || m.who || 'Conversation')}</div>
-      <div class="met-meta">${esc(m.when || m.meta || '')}</div>
-      <div class="cand-snip">${esc((m.summary || m.preview || '').slice(0, 120))}</div></div>
-    <span class="pill pill--done"><span class="dot"></span>${esc(m.status || 'in KB')}</span></div>`).join('');
-  return `<div class="screen">${safeTop}${header}
+  const mets = (w.people || []);
+  const peek = state.convoPeek ? convoPeekSheet(state.convoPeek) : '';
+  const askBox = `<div class="ask-row">
+      <input id="wl-q" class="input ask-input" placeholder="Ask your team's knowledgebase..." autocomplete="off"/>
+      <button class="btn btn--primary ask-send" data-action="wallAsk" aria-label="Ask">${Ic.arrow({ w: 18, h: 18 })}</button>
+    </div>`;
+
+  // CHAT-FIRST: the thread fills the screen, the cards collapse into a drawer, and the composer sits
+  // at the bottom (standard chat layout).
+  if (c.active) {
+    const thread = c.turns.map(chatBubble).join('') || '<div class="hint" style="padding:10px 2px">Ask anything about what the team has discussed.</div>';
+    const open = c.cardsExpanded;
+    return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId, right: `<button class="btn btn--sm btn--ghost" data-action="clearChat">${Ic.plus({ w: 12, h: 12 })} New</button>` })}
+      <div class="body wall--chat" style="padding-top:0">
+        <div class="chat-thread">${thread}</div>
+        <div class="chat-cards${open ? ' is-open' : ''}">
+          <button class="chat-cards-toggle" data-action="toggleCards">${Ic.kb({ w: 14, h: 14 })} ${mets.length} conversation${mets.length === 1 ? '' : 's'}<span class="cc-chev">${Ic.chevron({ w: 13, h: 13, style: open ? 'transform:rotate(90deg)' : '' })}</span></button>
+          ${open ? `<div class="chat-cards-list">${mets.map(metCard).join('') || '<div class="hint" style="padding:8px 2px">No conversations yet.</div>'}</div>` : ''}
+        </div>
+        <div class="ask-row ask-row--bottom">
+          <input id="wl-q" class="input ask-input" placeholder="Ask a follow-up..." autocomplete="off"/>
+          <button class="btn btn--primary ask-send" data-action="wallAsk" aria-label="Ask">${Ic.arrow({ w: 18, h: 18 })}</button>
+        </div>
+      </div>${peek}${tabBar('wall')}</div>`;
+  }
+
+  // BROWSE: ask box on top, then the redesigned conversation cards, then the shared-truth record.
+  const cards = mets.length ? mets.map(metCard).join('') : '<div class="card" style="padding:14px 15px"><p class="hint" style="margin:0">No conversations in the knowledgebase yet. Record one in the recorder; it auto-transcribes and analyzes into the team KB.</p></div>';
+  return `<div class="screen">${safeTop}${appBar('Wall', { id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
-      <div class="field"><div class="input" style="padding:0"><input id="wl-q" class="input" style="border:none;background:transparent;padding:12px 14px" placeholder="Search the team knowledgebase..."/></div></div>
-      <div class="row" style="gap:10px"><button class="btn btn--sm grow" data-action="wallSearch">${Ic.search({})} Search</button><button class="btn btn--sm btn--ghost" data-action="loadWall">Refresh</button></div>
-      <div id="wl-results"></div>
+      ${askBox}
       ${w.error ? flag(esc(w.error)) : ''}
-      <div class="kicker" style="margin-top:6px">PEOPLE YOU MET</div>
-      ${rows || `<div class="card" style="padding:14px 15px"><p class="hint" style="margin:0">No conversations in the knowledgebase yet. Record one in the recorder app; it auto-transcribes and analyzes into the team KB.</p></div>`}
-      <div class="kicker" style="margin-top:10px">SHARED TRUTH</div>
-      ${(w.records && w.records.length)
-      ? w.records.map((rec) => `<div class="card" style="padding:13px 15px;border-left:3px solid var(--red)">
-          <div class="met-meta">${esc(rec.who)}${rec.when ? ' . ' + esc(rec.when) : ''}</div>
+      <div class="row between"><div class="kicker">CONVERSATIONS</div><button class="btn btn--sm btn--ghost" data-action="loadWall">${Ic.retry({ w: 13, h: 13 })} Refresh</button></div>
+      ${cards}
+      ${(w.records && w.records.length) ? `<div class="kicker" style="margin-top:10px">SHARED TRUTH</div>${w.records.map((rec) => `<div class="card" style="padding:13px 15px;border-left:3px solid var(--red)">
+          <div class="met-date" style="margin:0">${esc(rec.who)}${rec.when ? ' . ' + esc(rec.when) : ''}</div>
           <div class="summary" style="font-size:14.5px;margin:4px 0">${esc(rec.line)}</div>
-          ${rec.quotes.map((q) => `<div class="quote">"${esc(q)}"</div>`).join('')}
-        </div>`).join('')
-      : '<div class="card" style="padding:14px 15px"><p class="hint" style="margin:0">Flagged claims from the team\'s recorded conversations appear here as the record, shown neutrally, never as an accusation. None flagged yet.</p></div>'}
-      ${honesty('record', 'margin-top:6px')}</div>${tabBar('wall')}</div>`;
+          ${rec.quotes.map((q) => `<div class="quote" style="padding:6px 0">"${esc(q)}"</div>`).join('')}
+        </div>`).join('')}` : ''}
+    </div>${peek}${tabBar('wall')}</div>`;
 }
 async function loadWall() {
   state.wall = { phase: 'loading', people: [], records: [] };
@@ -421,7 +510,7 @@ async function loadWall() {
     const rows = Array.isArray(data) ? data : (data.items || data.events || []);
     state.wall = {
       phase: 'ready',
-      people: rows.map(rowToMet).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0)),
+      people: rows.map(rowToMet).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60),
       records: rows.map(rowToRecord).filter(Boolean),
     };
   } catch (err) {
@@ -444,14 +533,16 @@ function rowToRecord(r) {
 function rowToMet(r) {
   if (!r) return null;
   const a = r.analysis || {};
-  const person = (a.people && a.people[0]) || null;
-  const analyzed = !!(a.summary || a.preview);
+  if (!(a.summary || a.preview)) return null; // cards show analyzed conversations only
+  const people = (Array.isArray(a.people) ? a.people : []).map((p) => (typeof p === 'string' ? p : (p && p.name) || '')).filter(Boolean).slice(0, 4);
   return {
+    userId: r.userId,
     ts: r.ts || 0,
-    title: person?.name || person || (a.summary ? a.summary.split('.')[0].slice(0, 40) : (analyzed ? (r.author || 'Conversation') : 'New recording')),
-    who: r.author, when: r.ts ? new Date(r.ts).toLocaleString() : '',
-    summary: a.summary || a.preview || (analyzed ? '' : 'Transcribing and analyzing...'),
-    status: r.shared ? 'shared' : (analyzed ? 'in KB' : 'processing'),
+    recorder: recorderName(r.userId),
+    people,
+    topics: Array.isArray(a.topics) ? a.topics.slice(0, 4) : [],
+    summary: a.summary || a.preview || '',
+    shared: r.shared,
   };
 }
 
@@ -470,7 +561,11 @@ function followupHtml() {
   }
   const subject = f.subject != null ? f.subject : 'Following up: BUAYA as an Exa-powered use case';
   const body = f.body != null ? f.body : stubDraft();
-  const cites = (d.sources || f.citations || []).map((s, i) => `<div class="cite-link"><span class="cite-num">${i + 1}</span><span class="grow">${esc(s.title || prettyUrl(s.url))}</span>${Ic.link({})}</div>`).join('');
+  const cites = (d.sources || f.citations || []).map((s, i) => {
+    const url = s.url ? (/^https?:\/\//.test(s.url) ? s.url : 'https://' + s.url) : '';
+    const attrs = url ? `href="${esc(url)}" target="_blank" rel="noopener"` : '';
+    return `<a class="cite-link" ${attrs} style="text-decoration:none"><span class="cite-num">${i + 1}</span><span class="grow">${esc(s.title || prettyUrl(s.url))}</span>${Ic.link({})}</a>`;
+  }).join('');
   const banner = f.live ? '' : flag('<b>Showing a local stub draft.</b> The /follow-up endpoint is built; once the stack is deployed and BUAYA_API is set, this generates a researched draft from the conversation + Exa.');
   return `<div class="screen">${safeTop}${appBar('Follow-up', { id: state.userId })}
     <div class="body body--scroll" style="padding-top:0">
@@ -550,7 +645,7 @@ const ACTIONS = {
     capturePrepInputs();
     const pi = state.prepInput;
     if (!pi.name && !pi.linkedin && !pi.intent) { alert('Add at least a name, a LinkedIn URL, or your intent.'); return; }
-    state.prep = { phase: 'searching', sessionId: null, candidates: null, dossier: null, briefing: '', checklist: [], error: '', preview: null };
+    state.prep = { phase: 'searching', sessionId: null, candidates: null, dossier: null, briefing: '', checklist: [], error: '', preview: null, personImage: '', dossierOpen: false };
     render();
     try {
       const person = {}; if (pi.name) person.name = pi.name; if (pi.linkedin) person.linkedin = pi.linkedin; if (pi.hints) person.hints = pi.hints;
@@ -573,6 +668,7 @@ const ACTIONS = {
     state.prep.preview = null;
     resolveCandidate(c);
   },
+  toggleDossier: () => { state.prep.dossierOpen = !state.prep.dossierOpen; render(); },
   toggleItem: async (el) => {
     const i = +el.dataset.i; const it = state.prep.checklist[i];
     it.status = it.status === 'done' ? 'open' : 'done';
@@ -673,15 +769,56 @@ const ACTIONS = {
 
   // wall
   loadWall: () => loadWall(),
-  wallSearch: async () => {
-    const q = ($('#wl-q') || {}).value || '';
-    const box = $('#wl-results'); if (box) box.innerHTML = '<div class="hint" style="padding:8px 0">searching...</div>';
+  // ask the knowledgebase (RAG chat). The thread expands, the conversation cards collapse to a drawer.
+  wallAsk: async () => {
+    const inp = $('#wl-q');
+    const q = ((inp && inp.value) || '').trim();
+    if (!q || state.chat.pending) return;
+    state.chat.active = true;
+    state.chat.turns.push({ role: 'user', text: q });
+    state.chat.turns.push({ role: 'assistant', pending: true });
+    state.chat.pending = true;
+    render();
+    scrollThread();
+    const FLAKY = 'I do not have that in the knowledgebase.';
+    let res; let err;
     try {
-      const res = await api.search(q);
-      const hits = Array.isArray(res) ? res : (res.hits || res.items || []);
-      if (box) box.innerHTML = hits.length ? hits.map((h) => `<div class="card" style="padding:10px 13px;margin-top:6px"><div class="met-meta">${esc(h.author || h.who || '')}</div><div style="font-size:13px">${esc((h.snippet || h.text || h.preview || '').slice(0, 200))}</div></div>`).join('') : '<div class="hint" style="padding:8px 0">no matches</div>';
-    } catch (err) { if (box) box.innerHTML = flag(err.status ? `Search failed (${err.status}).` : 'Search needs BUAYA_API.'); }
+      res = await api.ask(q, state.userId);
+      // /ask intermittently drops all citations and returns the empty fallback even when sources
+      // were retrieved (server salvage not yet deployed). Retry once on that exact string only.
+      if (res && String(res.answer || '').trim() === FLAKY) {
+        const retry = await api.ask(q, state.userId);
+        if (retry) res = retry;
+      }
+    } catch (e) { err = e; }
+    const turn = state.chat.turns[state.chat.turns.length - 1];
+    state.chat.pending = false;
+    if (err) {
+      Object.assign(turn, { role: 'error', pending: false, text: err.status ? `Ask failed (HTTP ${err.status}).` : 'Could not reach the knowledgebase. Check the connection and try again.' });
+    } else {
+      Object.assign(turn, { role: 'assistant', pending: false, text: String((res && res.answer) || 'No answer returned.'), sources: (res && res.sources) || [], footer: (res && res.footer) || '', mode: res && res.mode });
+    }
+    render();
+    scrollThread();
   },
+  clearChat: () => { state.chat = { active: false, turns: [], pending: false, cardsExpanded: false }; render(); },
+  toggleCards: () => { state.chat.cardsExpanded = !state.chat.cardsExpanded; render(); },
+  openConvo: (el) => { state.convo = { userId: el.dataset.user, ts: Number(el.dataset.ts), phase: 'loading', ev: null, error: '' }; go('convo'); },
+  // open a source conversation as a popover (sheet) without leaving the chat
+  peekConvo: async (el) => {
+    const userId = el.dataset.user; const ts = Number(el.dataset.ts);
+    if (!userId || !ts) return;
+    state.convoPeek = { userId, ts, phase: 'loading', ev: null, error: '' };
+    render();
+    try {
+      const ev = await api.getEvent(userId, ts);
+      if (state.convoPeek && state.convoPeek.ts === ts) { state.convoPeek.ev = ev; state.convoPeek.phase = ev ? 'ready' : 'error'; if (!ev) state.convoPeek.error = 'Not found.'; }
+    } catch (e) {
+      if (state.convoPeek && state.convoPeek.ts === ts) { state.convoPeek.phase = 'error'; state.convoPeek.error = (e && e.message) || 'load failed'; }
+    }
+    render();
+  },
+  closePeek: () => { state.convoPeek = null; render(); },
 
   // follow-up
   copyDraft: async (el) => {
@@ -695,6 +832,7 @@ const ACTIONS = {
 };
 
 async function resolveCandidate(c) {
+  state.prep.personImage = (c && c.image) || ''; // carry the photo from the picked candidate
   state.prep.phase = 'searching'; render();
   try {
     const res = await api.resolvePerson(state.prep.sessionId, c.id || c.url || c.name);
@@ -707,6 +845,7 @@ async function resolveCandidate(c) {
 function applyBriefing(res) {
   state.prep.phase = 'briefing';
   state.prep.preview = null;
+  state.prep.dossierOpen = false; // start collapsed: photo + name + title only
   state.prep.dossier = res.dossier || null;
   state.prep.briefing = res.briefing || '';
   state.prep.checklist = (res.checklist || []).map((c, i) => ({ id: c.id || 'c' + i, text: c.text || String(c), status: c.status || 'open', evidence: c.evidence }));
@@ -777,6 +916,7 @@ const SCREENS = {
   prep: { html: prepHtml },
   live: { html: liveHtml },
   wall: { html: wallHtml, mount: () => { if (!state.wall) loadWall(); } },
+  convo: { html: () => (state.convo ? convoHtml(state.convo) : wallHtml()), mount: () => { if (state.convo) mountConvo(state.convo, render); } },
   followup: { html: followupHtml, mount: () => { if (!state.followup || state.followup.phase === 'idle') loadFollowup(); } },
 };
 
@@ -806,8 +946,17 @@ function seedDemo() {
       { id: 'c3', text: 'Ask about API-credit / sponsorship partnership', status: 'open' },
       { id: 'c4', text: 'Propose a concrete next step before we part', status: 'open' },
     ],
-    error: '',
+    error: '', preview: null,
   };
+  // optional: preview the live steady state (query-gated, for screenshots/the reel only)
+  if (params.get('live') === 'steady') {
+    state.prep.checklist[0].status = 'done'; state.prep.checklist[0].evidence = 'So BUAYA listens and remembers everyone you meet.';
+    state.prep.checklist[1].status = 'done'; state.prep.checklist[1].evidence = "I'm solo, and BUAYA runs entirely on your search API.";
+    state.live.phase = 'steady'; state.live.mic = true; state.live.time = 342;
+    state.live.direction = 'Partnerships'; state.live.directionChanged = true; state.live.directionFrom = "Exa's product and vision";
+    state.live.suggestions = ['Ask directly about API credits for hackathon builders.', 'Propose a concrete next step before you part.'];
+    state.live.nudge = { text: 'He just brought up dev-rel, ask about API credits for hackathon builders.', reason: 'the talk turned to partnerships' };
+  }
 }
 
 // ---------- boot ----------

@@ -746,3 +746,64 @@
 /* scroll utility for taller frames */
 .body--scroll::-webkit-scrollbar { display: none; }
 .body--scroll { scrollbar-width: none; }
+
+/* ═══════════════════════════════════════════════════════════
+   WALL - ask-the-knowledgebase chat + redesigned conversation cards
+   ═══════════════════════════════════════════════════════════ */
+.ask-row { display: flex; gap: 8px; align-items: stretch; }
+.ask-input { flex: 1; border-radius: 999px; }
+.ask-send { flex: 0 0 auto; border-radius: 999px; padding: 0 17px; }
+/* the composer pinned at the bottom of the chat (standard chat layout) */
+.ask-row--bottom { flex: 0 0 auto; margin: 6px -20px -16px; padding: 10px 20px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line-strong); background: var(--surface-hi); }
+
+/* redesigned card: no avatar, small recorder + date, name + topic tags, opens the transcript */
+.met--card { display: block; cursor: pointer; transition: border-color .15s, box-shadow .15s, transform .05s; }
+.met--card:active { transform: scale(.99); }
+.met--card:hover { border-color: var(--line-strong); box-shadow: var(--shadow); }
+.met-top { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.met-rec { font-family: var(--sans); font-weight: 600; font-size: 13px; color: var(--ink-2); }
+.met-date { font-family: var(--mono); font-size: 10px; color: var(--ink-3); letter-spacing: .03em; white-space: nowrap; }
+.met-sum { font-family: var(--serif); font-size: 15.5px; line-height: 1.4; color: var(--ink); margin-top: 5px; letter-spacing: -.005em; }
+.met-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.met-tags .chip { font-size: 11.5px; padding: 4px 10px; }
+
+/* chat-first layout: the thread fills the screen, cards collapse into a bottom drawer */
+.wall--chat { overflow: hidden; display: flex; flex-direction: column; gap: 10px; }
+.chat-thread { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; padding: 6px 2px; scrollbar-width: none; }
+.chat-thread::-webkit-scrollbar { display: none; }
+.msg { display: flex; }
+.msg--user { justify-content: flex-end; }
+.msg--ai { flex-direction: column; align-items: flex-start; gap: 6px; }
+.bubble { max-width: 86%; padding: 11px 14px; border-radius: 18px; font-size: 15px; line-height: 1.45; }
+.bubble--user { background: var(--green); color: #fff; border-bottom-right-radius: 6px; box-shadow: 0 4px 12px rgba(0,121,107,.22); font-family: var(--sans); }
+.bubble--ai { background: var(--surface); border: 1px solid var(--line); border-bottom-left-radius: 6px; box-shadow: var(--shadow-sm); font-family: var(--serif); color: var(--ink); letter-spacing: -.003em; }
+.bubble--err { background: var(--red-tint); border: 1px solid rgba(176,0,32,.22); color: #7d2230; font-family: var(--sans); font-size: 13.5px; display: flex; gap: 7px; align-items: center; border-bottom-left-radius: 6px; }
+.src-row { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 2px; }
+.src-chip { font-family: var(--mono); font-size: 9.5px; letter-spacing: .02em; color: var(--ink-2); background: var(--paper-2); border: 1px solid var(--line); border-radius: 999px; padding: 3px 9px; cursor: pointer; transition: background .12s, border-color .12s, color .12s; }
+.src-chip:hover { background: var(--surface-hi); border-color: var(--line-strong); color: var(--ink); }
+.bubble-foot { font-family: var(--mono); font-size: 10px; color: var(--ink-3); display: flex; align-items: center; gap: 6px; padding-left: 2px; letter-spacing: .02em; }
+.dots { display: inline-flex; gap: 4px; align-items: center; height: 10px; }
+.dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-3); animation: blink 1.2s infinite both; }
+.dots i:nth-child(2) { animation-delay: .2s; }
+.dots i:nth-child(3) { animation-delay: .4s; }
+
+.chat-cards { flex: 0 0 auto; border-top: 1px solid var(--line); background: var(--paper-2); margin: 0 -20px; padding: 6px 20px; }
+.chat-cards.is-open { display: flex; flex-direction: column; max-height: 40%; }
+.chat-cards-toggle { display: flex; align-items: center; gap: 8px; width: 100%; font-family: var(--mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--ink-2); background: transparent; border: none; padding: 6px 2px; cursor: pointer; }
+.chat-cards-toggle .cc-chev { margin-left: auto; color: var(--ink-3); display: inline-flex; }
+.chat-cards-list { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding: 6px 0 2px; scrollbar-width: none; }
+.chat-cards-list::-webkit-scrollbar { display: none; }
+
+/* ── diarized transcript (convo) detail screen ── */
+.cv-head { background: var(--surface); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--shadow-sm); padding: 13px 15px; }
+.cv-meta { font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); letter-spacing: .03em; display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+.cv-meta .dotsep { width: 3px; height: 3px; border-radius: 50%; background: var(--ink-3); }
+.cv-thread { display: flex; flex-direction: column; gap: 14px; padding: 4px 0 8px; }
+.cv-turn { display: flex; flex-direction: column; gap: 4px; max-width: 92%; }
+.cv-turn--a { align-self: flex-start; align-items: flex-start; }
+.cv-turn--b { align-self: flex-end; align-items: flex-end; }
+.cv-spk { font-family: var(--mono); font-size: 9.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); padding: 0 3px; }
+.cv-turn--b .cv-spk { color: var(--purple); }
+.cv-bubble { font-family: var(--serif); font-size: 15.5px; line-height: 1.5; color: var(--ink); background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-sm); border-radius: 16px; border-top-left-radius: 5px; padding: 10px 13px; }
+.cv-turn--b .cv-bubble { background: var(--purple-tint); border-color: rgba(74,20,140,.16); border-top-left-radius: 16px; border-top-right-radius: 5px; }
+.cv-bubble--flat { max-width: 100%; border-radius: var(--r); white-space: pre-wrap; }
