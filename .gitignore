@@ -38,3 +38,7 @@ web/public/config.js
 # session scratch PRDs (Algorithm WORK dir written to cwd)
 MEMORY/
 infra/cdk-outputs.json
+
+# app screenshots — live in the PR body / docs host, never committed to the repo
+docs/screens/
+web/docs/screens/

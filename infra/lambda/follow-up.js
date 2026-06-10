@@ -124,13 +124,18 @@ function buildPrompt({ dossier, intent, transcript }) {
     (transcript && String(transcript).slice(0, 6000)) || '(no transcript captured; draft from the intent and the person context)',
   ].filter(Boolean).join('\n');
 
+  const firstName = (d.name || '').trim().split(/\s+/)[0] || '';
   const instructions = [
     '',
-    'Write the follow-up. It must: reference something specific that was discussed (or, if no transcript, the intent), answer or advance one open thread with a concrete fact or resource, and propose one concrete next step. Warm, concise, no filler. Do not use em dashes or en dashes; use commas, periods, or parentheses.',
+    'Write the follow-up email. You are the SENDER (the user), writing TO the person above (the recipient).',
+    firstName ? `Greet the recipient by their first name: "Hi ${firstName},".` : 'Open with a simple, warm greeting.',
+    'It must: reference something specific that was discussed (or, if no transcript, the intent), answer or advance one open thread with a concrete fact or resource, and propose one concrete next step. Warm, concise, no filler.',
+    'CRITICAL: never use bracket placeholders of any kind (no [Name], [Recipient\'s Name], [Company], [Your Name], etc.). If you do not know a detail, write around it. End with a simple signoff like "Best," on its own line (do not invent a signature name).',
+    'Do not use em dashes or en dashes; use commas, periods, or parentheses.',
     '',
     'Reply with STRICT JSON ONLY (no markdown, no code fences), EXACTLY:',
-    '{ "subject": "<short subject line>", "body": "<the email body, with greeting and signoff, plain text, use \\n for line breaks>" }',
-  ].join('\n');
+    '{ "subject": "<short subject line>", "body": "<the email body, plain text, use \\n for line breaks>" }',
+  ].filter(Boolean).join('\n');
 
   return ctx + '\n' + instructions;
 }

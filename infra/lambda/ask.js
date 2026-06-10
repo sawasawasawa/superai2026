@@ -81,15 +81,18 @@ exports.handler = async (event) => {
   const rows = (res.Items || []).filter((r) => r.shared !== false && r.analysis);
 
   // pick candidates by mode
-  let hits; let mode;
+  let hits; let mode; let widened = false;
   if (win) {
-    const inWin = rows.filter((r) => Number(r.ts) >= win.from && Number(r.ts) <= win.to);
-    if (agg) { hits = inWin.sort((a, b) => b.ts - a.ts).slice(0, 25); mode = 'window-aggregate'; }
+    let inWin = rows.filter((r) => Number(r.ts) >= win.from && Number(r.ts) <= win.to);
+    // Demo data ages: if nothing falls in the asked window but the KB has conversations, widen to the
+    // most recent instead of dead-ending. The footer says so, so the answer stays honest.
+    if (!inWin.length && rows.length) { inWin = rows; widened = true; }
+    if (agg) { hits = inWin.sort((a, b) => b.ts - a.ts).slice(0, 25); mode = widened ? 'recent-aggregate' : 'window-aggregate'; }
     else {
       const qv = await embed(q);
       hits = inWin.filter((r) => Array.isArray(r.embedding)).map((r) => ({ s: dot(qv, r.embedding), r })).sort((a, b) => b.s - a.s).slice(0, 8).map((x) => x.r);
       if (!hits.length) hits = inWin.sort((a, b) => b.ts - a.ts).slice(0, 8);
-      mode = 'window-specific';
+      mode = widened ? 'semantic' : 'window-specific';
     }
   } else if (agg) {
     hits = rows.sort((a, b) => b.ts - a.ts).slice(0, 25); mode = 'recent-aggregate';
@@ -100,8 +103,8 @@ exports.handler = async (event) => {
   }
 
   if (!hits.length) {
-    const when = win ? ` for ${win.label}` : '';
-    return resp(200, { answer: `I do not have any conversations${when} in the knowledgebase.`, grounded: true, mode, sources: [], footer: `Answered from 0 conversations${when}.` });
+    // Only reached when the KB is genuinely empty (widening above already covered the empty-window case).
+    return resp(200, { answer: 'I do not have any conversations in the knowledgebase yet.', grounded: true, mode, sources: [], footer: 'Answered from 0 conversations.' });
   }
 
   // structured, per-row context the model can aggregate over
@@ -115,27 +118,45 @@ exports.handler = async (event) => {
     ? 'This is a relational question about the team. Answer per teammate: name the teammate who recorded it, who they spoke with, and what about. Be specific and concise.'
     : 'Answer the question directly from the excerpts.';
 
-  const raw = await converse(
+  const prompt =
     "You answer a team member's questions about their team's recorded conversations (a shared " +
     'knowledgebase). Each EXCERPT gives: the source ts, the date, which teammate recorded it, who ' +
     'they spoke with, the topics, and a summary. Use ONLY these excerpts. ' + guide + ' Every factual ' +
     'statement MUST cite its source as [ts=NUMBER]. If the excerpts do not cover the question, say so ' +
     'plainly. Do NOT use outside knowledge. Each claim is ONE self-contained statement with its ' +
     'citation. Return ONLY minified JSON: {"claims": [{"text": string, "ts": [number]}]}.' +
-    '\n\nQUESTION: ' + q + '\n\nEXCERPTS:\n' + ctx, 2500);
+    '\n\nQUESTION: ' + q + '\n\nEXCERPTS:\n' + ctx;
 
-  // grounding gate: keep only claims citing a retrieved ts
+  // grounding gate: keep only claims citing a retrieved ts.
   const allowed = new Set(hits.map((h) => Number(h.ts)));
-  const parsed = parseJsonLoose(raw) || { claims: [] };
-  const claims = Array.isArray(parsed.claims) ? parsed.claims : [];
-  const kept = claims.filter((c) => Array.isArray(c.ts) && c.ts.some((t) => allowed.has(Number(t))));
-  const dropped = claims.length - kept.length;
-  const answer = kept.length ? kept.map((c) => c.text).join(' ') : 'I do not have that in the knowledgebase.';
+  const gate = (raw) => {
+    const parsed = parseJsonLoose(raw) || { claims: [] };
+    const claims = Array.isArray(parsed.claims) ? parsed.claims : [];
+    const kept = claims.filter((c) => Array.isArray(c.ts) && c.ts.some((t) => allowed.has(Number(t))));
+    return { kept, total: claims.length };
+  };
+
+  // Nova occasionally returns malformed or non-citing JSON, emptying the gate. Retry once, then fall
+  // back to a deterministic answer built from the structured rows already retrieved (every line cites
+  // a ts), so a relevant question never comes back empty.
+  let g = gate(await converse(prompt, 2500));
+  if (!g.kept.length) g = gate(await converse(prompt, 2500));
+
+  let answer; let dropped = g.total - g.kept.length; let salvaged = false;
+  if (g.kept.length) {
+    answer = g.kept.map((c) => c.text).join(' ');
+  } else if (agg) {
+    answer = hits.map((r) => `${recorder(r)} talked with ${withWhom(r) || 'others'} about ${topicsOf(r) || summaryOf(r)} [ts=${r.ts}].`).join(' ');
+    salvaged = true; dropped = 0;
+  } else {
+    answer = `The closest match I have is: ${summaryOf(hits[0])} [ts=${hits[0].ts}].`;
+    salvaged = true; dropped = 0;
+  }
 
   const sources = hits.map((r) => ({ userId: r.userId, ts: r.ts, who: recorder(r), with: withWhom(r), day: dayStr(r.ts), preview: summaryOf(r).slice(0, 140) }));
-  const scope = win ? ` from ${win.label}` : '';
+  const scope = (win && !widened) ? ` from ${win.label}` : (widened ? ` (none from ${win.label}; showing the most recent)` : '');
   const footer = `Answered from ${hits.length} conversation${hits.length === 1 ? '' : 's'}${scope}` + (dropped ? `. ${dropped} uncited statement${dropped === 1 ? '' : 's'} removed` : '') + '.';
-  return resp(200, { answer, grounded: true, mode, sources, footer });
+  return resp(200, { answer, grounded: true, mode, widened, salvaged, sources, footer });
 };
 
 const resp = (code, obj) => ({ statusCode: code, headers: { 'content-type': 'application/json' }, body: JSON.stringify(obj) });

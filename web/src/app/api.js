@@ -74,6 +74,9 @@ export const followUp = (payload) => request('POST', '/follow-up', payload);
 // ---- Events (create/upsert a knowledgebase row, e.g. on stop-recording) ----
 export const putEvent = (payload) => request('POST', '/events', payload);
 
+// ---- Full single conversation (diarized transcript + analysis) ----
+export const getEvent = (userId, ts) => request('GET', `/event?userId=${encodeURIComponent(userId)}&ts=${encodeURIComponent(ts)}`);
+
 // ---- Live copilot (Feature 3) ----
 // Returns a controller { bind, tick, close } or null if WS is not configured.
 export function openCopilot(sessionId, handlers = {}) {
