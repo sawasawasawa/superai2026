@@ -345,6 +345,28 @@ export class BuayaStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(analyzeFn)],
     });
 
+    // --- Knowledgebase self-improvement loop ---
+    // After AnalyzeFn upgrades a conversation, CuratorFn (invoked async) tidies the KB (a consolidated
+    // takeaway on the event) and proposes durable updates to the recording user's standing context.
+    // The personal-context proposals are human-in-the-loop: pending until approved via /context/resolve.
+    const curatorFn = makeFn('CuratorFn', 'curator', {
+      EVENTS_TABLE: eventsTable.tableName,
+      USERS_TABLE: usersTable.tableName,
+      MODEL_ID: M_NOVAPRO,
+      FALLBACK_MODEL_ID: M_NOVALITE,
+    }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
+    curatorFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadWriteData(curatorFn);
+    usersTable.grantReadWriteData(curatorFn);
+    curatorFn.grantInvoke(analyzeFn);
+    analyzeFn.addEnvironment('CURATOR_FN', curatorFn.functionName);
+
+    // Human-in-the-loop review of the curator's personal-context proposals.
+    const contextFn = makeFn('ContextFn', 'context', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantReadWriteData(contextFn);
+    httpApi.addRoutes({ path: '/context', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('ContextGetInt', contextFn) });
+    httpApi.addRoutes({ path: '/context/resolve', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('ContextResolveInt', contextFn) });
+
     // --- Enrichment backfill: tag + classify + (text-inferred) diarize existing transcripts ---
     // Invoke directly to backfill (pass {"force":true} to re-enrich). Additive only.
     const enrichFn = makeFn(

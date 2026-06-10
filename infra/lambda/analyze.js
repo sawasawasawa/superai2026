@@ -132,6 +132,20 @@ exports.handler = async (event) => {
   };
   await ddb.send(new PutCommand({ TableName: process.env.EVENTS_TABLE, Item: item }));
   console.log('upgraded row', userId, sessionTs);
+
+  // 4) Kick the knowledgebase curator (best-effort, async): consolidate this conversation and
+  // propose durable personal-context updates for human review. Never blocks or fails the analyze pass.
+  if (process.env.CURATOR_FN) {
+    try {
+      const { LambdaClient, InvokeCommand } = require('@aws-sdk/client-lambda');
+      await new LambdaClient({}).send(new InvokeCommand({
+        FunctionName: process.env.CURATOR_FN,
+        InvocationType: 'Event',
+        Payload: Buffer.from(JSON.stringify({ userId, ts: sessionTs })),
+      }));
+    } catch (e) { console.warn('curator invoke failed (non-fatal)', e && e.message); }
+  }
+
   return { ok: true };
 };
 

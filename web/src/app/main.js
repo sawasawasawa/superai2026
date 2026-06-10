@@ -104,6 +104,29 @@ async function loadProfile() {
   }
   if (state.screen === 'you') render();
 }
+// Curator proposals: pending personal-context updates the user can approve or dismiss (HITL).
+async function loadProposals() {
+  try {
+    const r = await api.getProposals(state.userId);
+    state.proposals = (r && Array.isArray(r.proposals)) ? r.proposals : [];
+  } catch { state.proposals = []; }
+  if (state.screen === 'you') render();
+}
+async function resolveProposal(id, action) {
+  captureProfileInputs(); // preserve any unsaved profile edits across the re-render
+  const prev = Array.isArray(state.proposals) ? state.proposals : [];
+  state.proposals = prev.filter((p) => p.id !== id); // optimistic
+  render();
+  try {
+    const r = await api.resolveProposal(state.userId, id, action);
+    if (r && Array.isArray(r.proposals)) state.proposals = r.proposals;
+    if (r && r.usageContext !== undefined) {
+      if (state.profile) state.profile.usageContext = r.usageContext;
+      if (state.profileDraft) state.profileDraft.usageContext = r.usageContext;
+    }
+  } catch (e) { state.proposals = prev; } // restore on failure
+  render();
+}
 function normProfile(p) {
   return {
     userId: state.userId,
@@ -142,6 +165,19 @@ function profileHtml() {
   const firstRun = state.profileMode === 'firstrun';
   const goals = d.defaultGoals.map((g, i) => `<span class="chip chip--goal-on" data-action="rmGoal" data-i="${i}">${esc(g)} &times;</span>`).join('');
   const links = d.links.map((l, i) => `<div class="link-row" data-action="rmLink" data-i="${i}">${Ic.link({})} ${esc(l)} <span class="x">&times;</span></div>`).join('');
+  const pending = (!firstRun && Array.isArray(state.proposals)) ? state.proposals : [];
+  const proposalsSection = pending.length ? `
+      <div style="margin-top:4px">
+        <div class="row between"><div class="kicker" style="margin-bottom:9px">SUGGESTED FROM YOUR CONVERSATIONS</div><span class="optional">you approve</span></div>
+        ${pending.map((p) => `<div class="card" style="padding:12px 14px;margin-bottom:8px">
+          <div class="summary" style="font-size:14.5px;margin:0 0 3px">${esc(p.text)}</div>
+          ${p.rationale ? `<div class="hint" style="margin:0 0 8px">${esc(p.rationale)}</div>` : ''}
+          <div class="row" style="gap:8px">
+            <button class="btn btn--sm btn--primary" data-action="applyProposal" data-id="${esc(p.id)}">Add to my context</button>
+            <button class="btn btn--sm btn--ghost" data-action="rejectProposal" data-id="${esc(p.id)}">Dismiss</button>
+          </div>
+        </div>`).join('')}
+      </div>` : '';
   return `<div class="screen">${safeTop}
     ${firstRun ? '' : appBar('You', { id: state.userId, right: '<button class="btn btn--sm" data-action="saveProfile">Done</button>' })}
     <div class="body body--scroll" style="padding-top:${firstRun ? '10px' : '0'}">
@@ -160,6 +196,7 @@ function profileHtml() {
       <div class="field"><div class="row between"><div class="field-label">How &amp; why will you use Relevnt?</div><span class="optional">standing intent</span></div>
         <textarea id="pf-usageContext" class="input input--area input--multi" placeholder="e.g. Networking and sponsor partnerships at a hackathon. Help me remember who I meet and follow up well.">${esc(d.usageContext)}</textarea>
         <div class="field-hint">This personalizes everything Relevnt does for you.</div></div>
+      ${proposalsSection}
       <div><div class="kicker" style="margin-bottom:9px">DEFAULT GOALS</div>
         <div class="chips">${goals}
           <span class="chip chip--add" data-action="addGoal">${Ic.plus({})} Add a goal</span></div></div>
@@ -617,6 +654,8 @@ const ACTIONS = {
   rmGoal: (el) => { captureProfileInputs(); state.profileDraft.defaultGoals.splice(+el.dataset.i, 1); render(); },
   addLink: () => { captureProfileInputs(); const l = prompt('Add a link'); if (l) state.profileDraft.links.push(l.trim()); render(); },
   rmLink: (el) => { captureProfileInputs(); state.profileDraft.links.splice(+el.dataset.i, 1); render(); },
+  applyProposal: (el) => resolveProposal(el.dataset.id, 'apply'),
+  rejectProposal: (el) => resolveProposal(el.dataset.id, 'reject'),
   profileToPrep: () => go('prep'),
   goPrep: () => go('prep'),
   goPrepInput: () => { state.prep.phase = 'input'; go('prep'); },
@@ -894,7 +933,7 @@ function recordHtml() {
 // ---------- screen registry ----------
 const SCREENS = {
   record: { html: recordHtml, mount: () => { if (state.record.phase === 'idle') ACTIONS.startRec(); } },
-  you: { html: profileHtml, mount: () => { if (state.profileMode === 'loading') loadProfile(); } },
+  you: { html: profileHtml, mount: () => { if (state.profileMode === 'loading') loadProfile(); loadProposals(); } },
   prep: { html: prepHtml },
   live: { html: liveHtml },
   wall: { html: wallHtml, mount: () => { if (!state.wall) loadWall(); } },
