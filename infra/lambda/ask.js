@@ -13,7 +13,7 @@ const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
 // + spend observability. When a Gateway key is present, the KB answer is generated through it; if the
 // key is absent or the call fails, generation falls back to Bedrock below.
 const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
-const GATEWAY_MODEL = process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7';
+const GATEWAY_MODEL = process.env.AI_GATEWAY_MODEL || 'anthropic/claude-haiku-4.5';
 // The key lives in Secrets Manager (AI_GATEWAY_SECRET_ARN) so it is never a plaintext Lambda env var;
 // AI_GATEWAY_API_KEY is kept only as a local/dev fallback. Cached after the first read.
 let cachedGatewayKey = null;

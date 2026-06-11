@@ -143,8 +143,8 @@ export class BuayaStack extends cdk.Stack {
       PREP_TABLE: prepTable.tableName,
       USERS_TABLE: usersTable.tableName,
       EXA_SECRET_ARN: exaSecret.secretArn,
-      // Opus 4.6 is the enabled Claude model in this account. Sonnet 4.6 is subscription-blocked.
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: Nova Pro for the structured brief (Opus was ~20x the price; fallback chain keeps quality).
+      MODEL_ID: M_NOVAPRO,
     }, { timeout: cdk.Duration.seconds(60) });
     prepTable.grantReadWriteData(prepFn);
     usersTable.grantReadData(prepFn);
@@ -155,7 +155,8 @@ export class BuayaStack extends cdk.Stack {
     const followUpFn = makeFn('FollowUpFn', 'follow-up', {
       PREP_TABLE: prepTable.tableName,
       EXA_SECRET_ARN: exaSecret.secretArn,
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: Nova Pro writes a fine email at ~1/20th Opus cost; volume is low so quality stays the bar.
+      MODEL_ID: M_NOVAPRO,
     }, { timeout: cdk.Duration.seconds(60) });
     prepTable.grantReadData(followUpFn);
     exaSecret.grantRead(followUpFn);
@@ -170,8 +171,8 @@ export class BuayaStack extends cdk.Stack {
     const copilotFn = makeFn('CopilotFn', 'copilot', {
       PREP_TABLE: prepTable.tableName,
       TABLE_NAME: connections.tableName,
-      // Same enabled Opus 4.6 the other Bedrock handlers use (Sonnet 4.6 is subscription-blocked).
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: ticks are the highest-frequency LLM path in the app; Nova Lite keeps them near-free.
+      MODEL_ID: M_NOVALITE,
     }, { timeout: cdk.Duration.seconds(45) });
     copilotFn.addToRolePolicy(bedrockInvoke);
     prepTable.grantReadData(copilotFn);
@@ -235,7 +236,7 @@ export class BuayaStack extends cdk.Stack {
       MODEL_ID: 'us.amazon.nova-pro-v1:0',
       FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
       AI_GATEWAY_SECRET_ARN: aiGatewaySecret.secretArn,
-      AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7',
+      AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-haiku-4.5',
     }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
     askFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadData(askFn);
