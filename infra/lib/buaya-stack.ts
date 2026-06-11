@@ -302,11 +302,18 @@ export class BuayaStack extends cdk.Stack {
       ],
     });
 
-    // Kick a batch transcription job for each uploaded recording.
+    // Lean STT: Groq Whisper key (created empty; set with `aws secretsmanager put-secret-value
+    // --secret-id buaya/groq-api-key`). Empty = the original Amazon Transcribe path, unchanged.
+    const groqSecret = new secretsmanager.Secret(this, 'GroqApiKey', { secretName: 'buaya/groq-api-key' });
+
+    // Transcribe each uploaded recording: Groq Whisper when the key is set (~35x cheaper),
+    // falling back to an Amazon Transcribe batch job (size cap, errors, or no key).
     const transcribeBatchFn = makeFn('TranscribeBatchFn', 'transcribe-batch', {
       RECORDINGS_BUCKET: recordings.bucketName,
-    });
+      GROQ_SECRET_ARN: groqSecret.secretArn,
+    }, { timeout: cdk.Duration.minutes(3), memorySize: 1024 }); // room to download + POST the audio
     recordings.grantReadWrite(transcribeBatchFn);
+    groqSecret.grantRead(transcribeBatchFn);
     transcribeBatchFn.addToRolePolicy(
       new iam.PolicyStatement({ actions: ['transcribe:StartTranscriptionJob'], resources: ['*'] }),
     );
@@ -314,6 +321,12 @@ export class BuayaStack extends cdk.Stack {
       s3.EventType.OBJECT_CREATED,
       new s3n.LambdaDestination(transcribeBatchFn),
       { prefix: 'recordings/', suffix: '.wav' },
+    );
+    // The native client uploads compressed audio (m4a, ~0.5MB/min): same pipeline, smaller files.
+    recordings.addEventNotification(
+      s3.EventType.OBJECT_CREATED,
+      new s3n.LambdaDestination(transcribeBatchFn),
+      { prefix: 'recordings/', suffix: '.m4a' },
     );
 
     // On batch completion: clean + analyze (enrichment + verdict) and upgrade the original row.
@@ -340,6 +353,9 @@ export class BuayaStack extends cdk.Stack {
     recordings.grantRead(analyzeFn);
     eventsTable.grantReadWriteData(analyzeFn);
     exaSecret.grantRead(analyzeFn);
+    // Lean STT: transcribe-batch invokes AnalyzeFn directly on the Groq path (no Transcribe job).
+    analyzeFn.grantInvoke(transcribeBatchFn);
+    transcribeBatchFn.addEnvironment('ANALYZE_FN', analyzeFn.functionName);
 
     // EventBridge fires on every Transcribe job state change; we act on COMPLETED/FAILED.
     new events.Rule(this, 'TranscribeDone', {
