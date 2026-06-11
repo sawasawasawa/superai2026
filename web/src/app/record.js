@@ -56,6 +56,14 @@ export async function startRecording({ onTranscript } = {}) {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no microphone API');
   const creds = (typeof window !== 'undefined' && window.BUAYA_CREDS) || null;
   const hasCreds = !!(creds && creds.accessKeyId);
+  // Lean STT mode (window.BUAYA_LIVE_STT): 'webspeech' = free on-device captions (no audio leaves
+  // the device while talking: no live Transcribe cost, far less radio = battery). 'aws' = the
+  // original Transcribe stream. 'off' = no live captions. The stored truth is the batch pass
+  // either way; captions are UX. Default stays 'aws' so behavior is unchanged until flipped.
+  const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
+  const sttMode = (typeof window !== 'undefined' && window.BUAYA_LIVE_STT) || 'aws';
+  const useWebSpeech = sttMode === 'webspeech' && !!SR && !!onTranscript;
+  const useAws = sttMode === 'aws' && hasCreds && !!onTranscript;
 
   const media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
   const Ctx = window.AudioContext || window.webkitAudioContext;
@@ -71,7 +79,7 @@ export async function startRecording({ onTranscript } = {}) {
     if (stopped) return;
     const pcm = pcmEncode(downsample(e.inputBuffer.getChannelData(0), ctx.sampleRate, SAMPLE_RATE));
     wavChunks.push(pcm);
-    if (hasCreds) {
+    if (useAws) {
       // pass RAW pcm on both paths; audioStream() wraps it once (the queue path also stores raw)
       if (resolveNext) { resolveNext({ value: pcm, done: false }); resolveNext = null; }
       else queue.push(pcm);
@@ -91,7 +99,26 @@ export async function startRecording({ onTranscript } = {}) {
   }
 
   let finals = '';
-  if (hasCreds && onTranscript) {
+  let recognition = null;
+  if (useWebSpeech) {
+    // Free on-device live captions (Web Speech API). Auto-restarts on the engine's idle stops.
+    recognition = new SR();
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.lang = 'en-US';
+    recognition.onresult = (ev) => {
+      let interim = '';
+      for (let i = ev.resultIndex; i < ev.results.length; i++) {
+        const txt = ev.results[i][0] ? ev.results[i][0].transcript : '';
+        if (ev.results[i].isFinal) finals = (finals + ' ' + txt).trim();
+        else interim += txt;
+      }
+      onTranscript((finals + ' ' + interim).trim());
+    };
+    recognition.onend = () => { if (!stopped) { try { recognition.start(); } catch {} } };
+    try { recognition.start(); } catch (e) { console.warn('webspeech start failed', e && e.message); }
+  }
+  if (useAws) {
     const client = new TranscribeStreamingClient({ region: REGION, credentials: creds });
     (async () => {
       try {
@@ -115,9 +142,10 @@ export async function startRecording({ onTranscript } = {}) {
   }
 
   return {
-    transcribing: hasCreds,
+    transcribing: useAws || useWebSpeech,
     stop() {
       stopped = true;
+      if (recognition) { try { recognition.stop(); } catch {} recognition = null; }
       if (resolveNext) { resolveNext({ value: null, done: true }); resolveNext = null; }
       try { node.disconnect(); source.disconnect(); } catch {}
       try { media.getTracks().forEach((t) => t.stop()); } catch {}
