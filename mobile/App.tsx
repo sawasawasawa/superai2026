@@ -15,7 +15,7 @@ import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Tex
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 
-const API: string = Constants.expoConfig?.extra?.apiUrl || '';
+const API: string = Constants.expoConfig?.extra?.apiUrl || 'https://du0l1btqib.execute-api.us-west-2.amazonaws.com';
 const USER_ID: string = Constants.expoConfig?.extra?.defaultUserId || 'buaya';
 
 type Phase = 'idle' | 'recording' | 'saving' | 'done' | 'error';
