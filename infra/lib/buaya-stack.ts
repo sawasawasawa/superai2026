@@ -357,6 +357,11 @@ export class BuayaStack extends cdk.Stack {
     analyzeFn.grantInvoke(transcribeBatchFn);
     transcribeBatchFn.addEnvironment('ANALYZE_FN', analyzeFn.functionName);
 
+    // Presigned recording uploads: the native client PUTs audio without ever holding AWS creds.
+    const uploadUrlFn = makeFn('UploadUrlFn', 'upload-url', { RECORDINGS_BUCKET: recordings.bucketName });
+    recordings.grantPut(uploadUrlFn);
+    httpApi.addRoutes({ path: '/upload-url', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('UploadUrlInt', uploadUrlFn) });
+
     // EventBridge fires on every Transcribe job state change; we act on COMPLETED/FAILED.
     new events.Rule(this, 'TranscribeDone', {
       eventPattern: {
