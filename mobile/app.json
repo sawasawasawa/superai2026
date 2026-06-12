@@ -9,15 +9,20 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "app.relevnt.mobile",
+      "appleTeamId": "JT6E2322WF",
       "infoPlist": {
         "NSMicrophoneUsageDescription": "Relevnt records your conversations so it can transcribe and remember them for you.",
         "NSSpeechRecognitionUsageDescription": "Relevnt shows live captions while you record, processed on this device.",
-        "UIBackgroundModes": ["audio"]
+        "UIBackgroundModes": [
+          "audio"
+        ]
       }
     },
     "android": {
       "package": "app.relevnt.mobile",
-      "permissions": ["RECORD_AUDIO"],
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -37,7 +42,8 @@
           "microphonePermission": "Relevnt records your conversations so it can transcribe and remember them for you.",
           "speechRecognitionPermission": "Relevnt shows live captions while you record, processed on this device."
         }
-      ]
+      ],
+      "expo-audio"
     ]
   }
 }

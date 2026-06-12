@@ -12,7 +12,7 @@ import Constants from 'expo-constants';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Audio } from 'expo-av';
+import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder } from 'expo-audio';
 import { ExpoSpeechRecognitionModule, useSpeechRecognitionEvent } from 'expo-speech-recognition';
 
 const API: string = Constants.expoConfig?.extra?.apiUrl || '';
@@ -27,7 +27,7 @@ export default function App() {
   const [seconds, setSeconds] = useState(0);
   const [captions, setCaptions] = useState('');
   const [error, setError] = useState('');
-  const recordingRef = useRef<Audio.Recording | null>(null);
+  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const tsRef = useRef(0);
   const finalsRef = useRef('');
   const clockRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -46,15 +46,12 @@ export default function App() {
   async function start() {
     setError('');
     try {
-      const mic = await Audio.requestPermissionsAsync();
+      const mic = await AudioModule.requestRecordingPermissionsAsync();
       if (!mic.granted) throw new Error('microphone permission denied');
-      await Audio.setAudioModeAsync({
-        allowsRecordingIOS: true,
-        playsInSilentModeIOS: true,
-        staysActiveInBackground: true, // pocket recording: keep capturing with the screen off
-      });
-      const { recording } = await Audio.Recording.createAsync(Audio.RecordingOptionsPresets.HIGH_QUALITY);
-      recordingRef.current = recording;
+      // Background capture itself comes from UIBackgroundModes audio (app.json).
+      await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
+      await recorder.prepareToRecordAsync();
+      recorder.record();
       tsRef.current = Date.now();
       finalsRef.current = '';
       setCaptions('');
@@ -80,11 +77,8 @@ export default function App() {
     try { ExpoSpeechRecognitionModule.stop(); } catch {}
     setPhase('saving');
     try {
-      const rec = recordingRef.current;
-      if (!rec) throw new Error('no active recording');
-      await rec.stopAndUnloadAsync();
-      const uri = rec.getURI();
-      recordingRef.current = null;
+      await recorder.stop();
+      const uri = recorder.uri;
       if (!uri) throw new Error('recording produced no file');
       const ts = tsRef.current;
       const durationMs = seconds * 1000;
