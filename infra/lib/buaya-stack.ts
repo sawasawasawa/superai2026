@@ -362,6 +362,12 @@ export class BuayaStack extends cdk.Stack {
     recordings.grantPut(uploadUrlFn);
     httpApi.addRoutes({ path: '/upload-url', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('UploadUrlInt', uploadUrlFn) });
 
+    // Rolling live transcription: short chunks (and a larger fixing window) -> Groq Whisper.
+    // Display-only; the full-file batch pass on stop remains the stored truth.
+    const sttChunkFn = makeFn('SttChunkFn', 'stt-chunk', { GROQ_SECRET_ARN: groqSecret.secretArn }, { memorySize: 512 });
+    groqSecret.grantRead(sttChunkFn);
+    httpApi.addRoutes({ path: '/stt-chunk', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('SttChunkInt', sttChunkFn) });
+
     // EventBridge fires on every Transcribe job state change; we act on COMPLETED/FAILED.
     new events.Rule(this, 'TranscribeDone', {
       eventPattern: {
