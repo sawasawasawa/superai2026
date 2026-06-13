@@ -1,5 +1,5 @@
-// Relevnt icon set, ported from the design handoff (buaya-shared.jsx BIc) to
-// string-returning functions for the vanilla product app. Line style, currentColor.
+// Relevnt icon set + shell helpers for the design-language screens
+// (ph-* classes from relevnt.css). Line style icons, currentColor.
 
 function svg(inner, o = {}) {
   const w = o.w ?? 22, h = o.h ?? 22, vb = o.vb ?? '0 0 24 24', fill = o.fill ?? 'none';
@@ -17,44 +17,49 @@ export const Ic = {
   check: (o = {}) => svg('<path d="M5 13l4 4L19 6" stroke="#fff" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>', { w: 11, h: 11, ...o }),
   arrow: (o = {}) => svg('<path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>', { w: 16, h: 16, ...o }),
   search: (o = {}) => svg('<circle cx="11" cy="11" r="6.5" stroke="currentColor" stroke-width="1.8"/><path d="M16 16l4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>', { w: 16, h: 16, ...o }),
-  grip: (o = {}) => svg('<circle cx="9" cy="6" r="1.6"/><circle cx="15" cy="6" r="1.6"/><circle cx="9" cy="12" r="1.6"/><circle cx="15" cy="12" r="1.6"/><circle cx="9" cy="18" r="1.6"/><circle cx="15" cy="18" r="1.6"/>', { w: 14, h: 14, fill: 'currentColor', ...o }),
   plus: (o = {}) => svg('<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>', { w: 12, h: 12, ...o }),
   chevron: (o = {}) => svg('<path d="M9 6l6 6-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>', { w: 14, h: 14, ...o }),
   copy: (o = {}) => svg('<rect x="9" y="9" width="11" height="11" rx="2.5" stroke="currentColor" stroke-width="1.7"/><path d="M5 15H4a.9.9 0 01-1-1V4a.9.9 0 011-1h10a.9.9 0 011 1v1" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>', { w: 16, h: 16, ...o }),
   send: (o = {}) => svg('<path d="M21 3L10.5 13.5M21 3l-6.5 18-4-8-8-4L21 3z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>', { w: 16, h: 16, ...o }),
-  edit: (o = {}) => svg('<path d="M14 5l5 5M4 20l1-4L16 5l3 3L8 19l-4 1z" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>', { w: 14, h: 14, ...o }),
-  shield: (o = {}) => svg('<path d="M12 3l7 3v5c0 4.5-3 8-7 10-4-2-7-5.5-7-10V6l7-3z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/>', { w: 13, h: 13, ...o }),
   alert: (o = {}) => svg('<path d="M12 4l9 16H3L12 4z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 10v4M12 17.5v.2" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>', o),
-  inbox: (o = {}) => svg('<path d="M3 13l3-8h12l3 8v6a.9.9 0 01-1 1H4a.9.9 0 01-1-1v-6z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M3 13h5l1.5 3h5L16 13h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>', { w: 26, h: 26, ...o }),
   retry: (o = {}) => svg('<path d="M3.5 9A8 8 0 1112 20" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><path d="M3 4v5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>', { w: 16, h: 16, ...o }),
   user: (o = {}) => svg('<circle cx="12" cy="8" r="4" stroke="currentColor" stroke-width="1.7"/><path d="M4 21a8 8 0 0116 0" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/>', o),
 };
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// Design-language screen header: kick line + big title, optional back chevron
+// (navigates via data-nav) and a right-aligned mono meta slot (raw HTML allowed).
+export function phHead({ kick = '', title = '', meta = '', back = '' } = {}) {
+  return `<div class="ph-head">
+    <div class="ph-head-l">
+      ${back ? `<span class="ph-back" data-nav="${esc(back)}">&#8249;</span>` : ''}
+      <div>
+        <div class="ph-kick">${esc(kick)}</div>
+        <div class="ph-title">${esc(title)}</div>
+      </div>
+    </div>
+    ${meta ? `<div class="ph-meta">${meta}</div>` : ''}
+  </div>`;
+}
 
 // Bottom tab bar with a central Record button (data collection is the core action).
 // Layout: Wall . Live . (REC) . Prep . You. `recording` makes the center button red+pulsing.
 export function tabBar(active, recording = false) {
   const tab = (id, label, ico) => `
     <div class="tab${active === id ? ' active' : ''}" data-nav="${id}">
-      <span class="tab-ico">${ico({})}</span>
+      <span class="tab-ico">${ico({ w: 20, h: 20 })}</span>
       <span class="tab-label">${label}</span>
     </div>`;
-  return `<div class="tabbar tabbar--rec">
+  return `<div class="tabbar">
     ${tab('wall', 'Wall', Ic.kb)}
     ${tab('live', 'Live', Ic.spark)}
     <button class="tab-rec${active === 'record' ? ' active' : ''}${recording ? ' is-recording' : ''}" data-nav="record" aria-label="Record">
-      <span class="tab-rec-ico">${Ic.mic({ w: 26, h: 26 })}</span>
+      ${Ic.mic({ w: 24, h: 24 })}
     </button>
     ${tab('prep', 'Prep', Ic.doc)}
     ${tab('you', 'You', Ic.user)}
   </div>`;
-}
-
-// App bar: serif title + right slot (defaults to the user id chip).
-export function appBar(title, opts = {}) {
-  const right = opts.right
-    ? opts.right
-    : `<div class="appbar-id"><span class="id-avatar">${(opts.id || 'K')[0].toUpperCase()}</span>${opts.id || 'kuan'}</div>`;
-  return `<div class="appbar"><div class="appbar-title">${title}</div>${right}</div>`;
 }
 
 // Honesty / consent microcopy. Disabled per user request (removed from the UI).
