@@ -1,6 +1,6 @@
 # Relevnt: product and UX design
 
-The product is a wearable second brain for real conversations. You clip on a mic (a 3D printed crocodile pendant holding a DJI Mic Mini), talk to someone, and Relevnt transcribes the conversation live, then organizes it into who you met, what matters, the follow-up to send, and a courtroom style verdict on the talk. The operator is a founder working a conference floor who wants the machine to handle the memory and the follow through so they can close deals.
+The product is a wearable second brain for real conversations. You clip on a mic, talk to someone, and Relevnt transcribes the conversation live, then organizes it into who you met, what matters, and the follow-up to send. The operator is a founder working a conference floor who wants the machine to handle the memory and the follow through so they can close deals.
 
 The app is organized around a simple three way top level navigation, matching the conversation loop in the [README](../README.md).
 
@@ -15,19 +15,18 @@ The app is organized around a simple three way top level navigation, matching th
 
 ## 1. Conversation Assistant (the main screen)
 
-The live capture and second-brain-at-work screen. You record a conversation and watch the system transcribe and organize it in real time, ending in a verdict and a ready to send follow-up.
+The live capture and second-brain-at-work screen. You record a conversation and watch the system transcribe and organize it in real time, ending in a ready to send follow-up.
 
 Top to bottom:
 
 1. **Identity and record control.** "recording as: {userId}", a large Record / Stop button, and a status pill (`idle`, `recording`, `reconnecting`, `stopped`, `syncing N`).
 2. **Live transcript.** Captions stream in word by word. Unconfirmed words are muted (`partial`), confirmed words are full ink (`final`). Auto scrolls. This is the largest element while recording.
 3. **Second brain at work.** As the talk progresses, analysis cards appear: a summary (two sentences or fewer), topic chips, people chips (the first named person gets an Exa research card), and checkable claims.
-4. **Verdict.** A courtroom style card: `GUILTY` or `NO_CASE`, a confidence dial, evidence bullets, and a one line in character line. This is the signature beat.
-5. **Conversation details** (after stop). Tag the people involved and review a follow-up draft (with "insert template" and "open in email app"), then save.
+4. **Conversation details** (after stop). Tag the people involved and review a follow-up draft (with "insert template" and "open in email app"), then save.
 
-**Live to analyzed transition.** A recording starts with only live captions and no analysis. Seconds to minutes later the row upgrades in place: the rough transcript is replaced by a clean, speaker labelled (`spk_N`) version and the analysis and verdict attach. The transition from "analyzing" to "analyzed" is explicit; the verdict never shows before the pass finishes.
+**Live to analyzed transition.** A recording starts with only live captions and no analysis. Seconds to minutes later the row upgrades in place: the rough transcript is replaced by a clean, speaker labelled (`spk_N`) version and the analysis attaches. The transition from "analyzing" to "analyzed" is explicit; the analysis never shows before the pass finishes.
 
-Data this screen renders: `liveText`, `text`, `status`, `durationMs`, `people[]`, `emailDraft`, `analysis.{summary, topics[], claims[], people[], exa[]}`, `verdict.{verdict, confidence, evidence[], gotchaLine}`.
+Data this screen renders: `liveText`, `text`, `status`, `durationMs`, `people[]`, `emailDraft`, `analysis.{summary, topics[], claims[], people[], exa[]}`.
 
 ## 2. Conversation Prep and Research (before the meeting)
 
@@ -57,6 +56,6 @@ Data this screen renders: the browse projection (`userId, ts, type, shared, dura
 
 ## Cross cutting
 
-**Tone and aesthetic.** Warm paper brutalism meets satirical courthouse. Palette: parchment, ink, deep purple, go green, verdict red. UI copy is dry and utilitarian; the courtroom drama is concentrated in the verdict reveal. The croc is playful; the surveillance angle is winked at, never sinister.
+**Tone and aesthetic.** Warm paper brutalism with a playful, satirical edge. Palette: parchment, ink, deep purple, go green, signal red. UI copy is dry and utilitarian. The croc is playful; the surveillance angle is winked at, never sinister.
 
-**Honesty guardrails (kept out of UI copy).** It does not learn or self improve. The Step Functions courtroom Lambdas are scaffolding; the real analysis, Exa enrichment, and verdict run in one Lambda (`AnalyzeFn`); the UI does not imply a fully autonomous multi-agent pipeline. ElevenLabs (spoken verdict) and Stripe (a charge on a guilty verdict) are reserved: the affordances may be gestured at, but they do not function. See [AGENTIC_ARCHITECTURE.md](../AGENTIC_ARCHITECTURE.md) for the full honest scope.
+**Honesty guardrails (kept out of UI copy).** It does not learn or self improve. The real analysis and Exa enrichment run in one Lambda (`AnalyzeFn`); the UI does not imply a fully autonomous multi-agent pipeline. Stripe is reserved (a future paid-action beat): the affordance may be gestured at, but it does not function. See [AGENTIC_ARCHITECTURE.md](../AGENTIC_ARCHITECTURE.md) for the full honest scope.

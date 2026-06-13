@@ -1,18 +1,35 @@
 const { DynamoDBClient } = require('@aws-sdk/client-dynamodb');
 const { DynamoDBDocumentClient, ScanCommand } = require('@aws-sdk/lib-dynamodb');
 const { BedrockRuntimeClient, InvokeModelCommand, ConverseCommand } = require('@aws-sdk/client-bedrock-runtime');
+const { SecretsManagerClient, GetSecretValueCommand } = require('@aws-sdk/client-secrets-manager');
 
 const ddb = DynamoDBDocumentClient.from(new DynamoDBClient({}));
 const br = new BedrockRuntimeClient({});
+const sm = new SecretsManagerClient({});
 const EMBED_MODEL = process.env.EMBED_MODEL_ID || 'amazon.titan-embed-text-v2:0';
 const MODEL = process.env.MODEL_ID || 'us.amazon.nova-pro-v1:0';        // generation pinned to reliable Nova
 const FALLBACK = process.env.FALLBACK_MODEL_ID || 'us.amazon.nova-lite-v1:0';
 // Vercel AI Gateway: a single provider-agnostic endpoint (OpenAI-compatible) with built-in failover
-// + spend observability. When AI_GATEWAY_API_KEY is set, the KB answer is generated through it; if the
+// + spend observability. When a Gateway key is present, the KB answer is generated through it; if the
 // key is absent or the call fails, generation falls back to Bedrock below.
 const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
-const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || '';
 const GATEWAY_MODEL = process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7';
+// The key lives in Secrets Manager (AI_GATEWAY_SECRET_ARN) so it is never a plaintext Lambda env var;
+// AI_GATEWAY_API_KEY is kept only as a local/dev fallback. Cached after the first read.
+let cachedGatewayKey = null;
+async function getGatewayKey() {
+  if (cachedGatewayKey !== null) return cachedGatewayKey;
+  const arn = process.env.AI_GATEWAY_SECRET_ARN;
+  if (arn) {
+    try {
+      const r = await sm.send(new GetSecretValueCommand({ SecretId: arn }));
+      cachedGatewayKey = (r.SecretString || '').trim();
+      return cachedGatewayKey;
+    } catch (e) { console.warn('ask: failed to read gateway secret', e && e.message); }
+  }
+  cachedGatewayKey = (process.env.AI_GATEWAY_API_KEY || '').trim();
+  return cachedGatewayKey;
+}
 
 // userId -> the teammate's real name (the person who recorded the conversation).
 const TEAM = { buaya: 'Mateusz', megan: 'Megan', stephane: 'Stephane', kuan: 'Kuan' };
@@ -29,10 +46,10 @@ async function embed(text) {
 }
 // Generation through Vercel AI Gateway (OpenAI-compatible chat completions). Returns the answer text,
 // or throws so converse() can fall back to Bedrock.
-async function converseViaGateway(prompt, maxTokens) {
+async function converseViaGateway(prompt, maxTokens, key) {
   const r = await fetch(GATEWAY_URL, {
     method: 'POST',
-    headers: { authorization: `Bearer ${GATEWAY_KEY}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
     body: JSON.stringify({ model: GATEWAY_MODEL, messages: [{ role: 'user', content: prompt }], temperature: 0.1, max_tokens: maxTokens || 900, stream: false }),
   });
   if (!r.ok) throw new Error(`gateway HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`);
@@ -42,8 +59,9 @@ async function converseViaGateway(prompt, maxTokens) {
 async function converse(prompt, maxTokens) {
   // Vercel AI Gateway first (the team's KB answer is generated through the Gateway); Bedrock is the
   // automatic fallback when the key is absent or the Gateway call fails.
-  if (GATEWAY_KEY) {
-    try { const t = await converseViaGateway(prompt, maxTokens); if (t) return t; console.warn('gateway returned empty, falling back to bedrock'); }
+  const key = await getGatewayKey();
+  if (key) {
+    try { const t = await converseViaGateway(prompt, maxTokens, key); if (t) return t; console.warn('gateway returned empty, falling back to bedrock'); }
     catch (e) { console.warn('gateway gen failed, falling back to bedrock', e && e.message); }
   }
   const mk = (m) => new ConverseCommand({ modelId: m, messages: [{ role: 'user', content: [{ text: prompt }] }], inferenceConfig: { maxTokens: maxTokens || 900, temperature: 0.1 } });

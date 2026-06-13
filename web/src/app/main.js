@@ -7,7 +7,7 @@
 
 import { Ic, tabBar, phHead, honesty } from './icons.js';
 import * as api from './api.js';
-import { convoHtml, mountConvo, transcriptContent } from './convo.js';
+import { convoHtml, mountConvo, transcriptContent, verdictCard } from './convo.js';
 
 const root = document.getElementById('root');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -106,6 +106,29 @@ async function loadProfile() {
   }
   if (state.screen === 'you') render();
 }
+// Curator proposals: pending personal-context updates the user can approve or dismiss (HITL).
+async function loadProposals() {
+  try {
+    const r = await api.getProposals(state.userId);
+    state.proposals = (r && Array.isArray(r.proposals)) ? r.proposals : [];
+  } catch { state.proposals = []; }
+  if (state.screen === 'you') render();
+}
+async function resolveProposal(id, action) {
+  captureProfileInputs(); // preserve any unsaved profile edits across the re-render
+  const prev = Array.isArray(state.proposals) ? state.proposals : [];
+  state.proposals = prev.filter((p) => p.id !== id); // optimistic
+  render();
+  try {
+    const r = await api.resolveProposal(state.userId, id, action);
+    if (r && Array.isArray(r.proposals)) state.proposals = r.proposals;
+    if (r && r.usageContext !== undefined) {
+      if (state.profile) state.profile.usageContext = r.usageContext;
+      if (state.profileDraft) state.profileDraft.usageContext = r.usageContext;
+    }
+  } catch (e) { state.proposals = prev; } // restore on failure
+  render();
+}
 function normProfile(p) {
   return {
     userId: state.userId,
@@ -150,6 +173,20 @@ function profileHtml() {
       </div>${tabBar('you')}`);
   }
   const firstRun = state.profileMode === 'firstrun';
+  // Curator proposals (HITL): suggested personal-context updates mined from your conversations.
+  const pending = (!firstRun && Array.isArray(state.proposals)) ? state.proposals : [];
+  const proposalsSection = pending.length ? `
+      <div class="card angle">
+        <div class="card-h"><span>suggested from your conversations</span><span class="tag blue">you approve</span></div>
+        ${pending.map((p) => `<div style="padding:4px 0 10px">
+          <div class="msg">${esc(p.text)}</div>
+          ${p.rationale ? `<div class="foot" style="text-align:left;padding:4px 0 8px">${esc(p.rationale)}</div>` : ''}
+          <div class="approve-row" style="margin-top:6px">
+            <button class="cta sm" data-action="applyProposal" data-id="${esc(p.id)}">Add to my context</button>
+            <button class="cta ghost sm" data-action="rejectProposal" data-id="${esc(p.id)}">Dismiss</button>
+          </div>
+        </div>`).join('')}
+      </div>` : '';
   const goals = d.defaultGoals.map((g, i) => `<span class="chip on" data-action="rmGoal" data-i="${i}">${esc(g)} &times;</span>`).join('');
   const links = d.links.map((l, i) => `<span class="chip" data-action="rmLink" data-i="${i}">${Ic.link({})} ${esc(l)} &times;</span>`).join('');
   const head = firstRun
@@ -172,6 +209,7 @@ function profileHtml() {
         <textarea id="pf-bio" class="field-in" placeholder="A line about you">${esc(d.bio)}</textarea></div>
       <div class="field"><div class="row between"><label>How &amp; why will you use relevnt?</label><span class="optional">standing intent</span></div>
         <textarea id="pf-usageContext" class="field-in tall" placeholder="e.g. Networking and sponsor partnerships at a hackathon. Help me remember who I meet and follow up well.">${esc(d.usageContext)}</textarea></div>
+      ${proposalsSection}
       <div class="field"><label>Default goals</label>
         <div class="chips">${goals}<span class="chip" data-action="addGoal">${Ic.plus({})} Add a goal</span></div></div>
       <div class="field"><label>Links</label>
@@ -472,25 +510,14 @@ function ensureCopilot() {
 function metCard(m) {
   const people = m.people.map((p) => `<span class="pchip">${esc(p)}</span>`).join('');
   const topics = m.topics.map((t) => `<span class="tchip">${esc(t)}</span>`).join('');
+  // When the backend adjudicated this conversation, the courtroom verdict rides under the card
+  // (purely additive; renders nothing when there is no verdict).
+  const verdict = verdictCard(m.verdict);
   return `<div class="card convo" data-action="openConvo" data-user="${esc(m.userId)}" data-ts="${m.ts}">
     <div class="convo-top"><span class="convo-rec">${esc(m.recorder)}</span><span class="convo-date">${esc(fmtDate(m.ts))}</span></div>
     ${m.summary ? `<div class="convo-sum">${esc(m.summary)}</div>` : ''}
     ${people ? `<div class="pchips">${people}</div>` : ''}
-    ${topics ? `<div class="tchips">${topics}</div>` : ''}</div>`;
-}
-
-// A flagged courtroom verdict from analyze.js, rendered as the design's verdict block.
-function verdictCard(rec) {
-  const unquote = (s) => String(s || '').replace(/^["“‘']+|["”’']+$/g, '');
-  return `<div class="verdict in">
-    <div class="verdict-h"><span class="gavel">&#9878;</span> the people v. ${esc(rec.who)}${rec.when ? `<span style="margin-left:auto;font-weight:600;color:#d49a96;text-transform:none">${esc(rec.when)}</span>` : ''}</div>
-    ${rec.quotes.length ? `<div class="verdict-ev">${rec.quotes.map((q) => `<div class="ev-line">&ldquo;${esc(unquote(q))}&rdquo;</div>`).join('')}</div>` : ''}
-    <div class="verdict-row">
-      <span class="verdict-call">${esc(rec.call)}</span>
-      ${rec.confidence != null ? `<span class="verdict-conf">confidence ${rec.confidence.toFixed(2)}</span>` : ''}
-    </div>
-    ${rec.gotcha ? `<div class="verdict-gotcha">&ldquo;${esc(unquote(rec.gotcha))}&rdquo;</div>` : ''}
-  </div>`;
+    ${topics ? `<div class="tchips">${topics}</div>` : ''}</div>${verdict}`;
 }
 
 // One message in the ask-the-knowledgebase chat: a question, a grounded answer (sources + scope
@@ -557,11 +584,10 @@ function wallHtml() {
       ${w.error ? flag(esc(w.error)) : ''}
       <div class="seg-lbl">conversations</div>
       ${cards}
-      ${(w.records && w.records.length) ? `<div class="seg-lbl">shared truth</div>${w.records.map(verdictCard).join('')}` : ''}
     </div>${peek}${tabBar('wall')}`);
 }
 async function loadWall() {
-  state.wall = { phase: 'loading', people: [], records: [] };
+  state.wall = { phase: 'loading', people: [] };
   if (state.screen === 'wall') render();
   try {
     const data = await api.browse({ include: 'analysis' });
@@ -569,26 +595,11 @@ async function loadWall() {
     state.wall = {
       phase: 'ready',
       people: rows.map(rowToMet).filter(Boolean).sort((a, b) => (b.ts || 0) - (a.ts || 0)).slice(0, 60),
-      records: rows.map(rowToRecord).filter(Boolean),
     };
   } catch (err) {
-    state.wall = { phase: 'ready', people: [], records: [], error: err.status ? `Could not load the knowledgebase (${err.status}).` : 'Backend not configured. Set BUAYA_API to load the team KB.' };
+    state.wall = { phase: 'ready', people: [], error: err.status ? `Could not load the knowledgebase (${err.status}).` : 'Backend not configured. Set BUAYA_API to load the team KB.' };
   }
   if (state.screen === 'wall') render();
-}
-// A flagged courtroom verdict (analyze.js: openCase bool, evidence[], verdict, confidence, gotchaLine).
-function rowToRecord(r) {
-  const v = r && r.analysis && r.analysis.verdict;
-  if (!v || !v.openCase) return null;
-  const claims = Array.isArray(v.evidence) ? v.evidence : (Array.isArray(r.analysis.claims) ? r.analysis.claims : []);
-  return {
-    who: r.author || (r.analysis.people && r.analysis.people[0] && (r.analysis.people[0].name || r.analysis.people[0])) || 'a recorded conversation',
-    when: r.when || (r.ts ? new Date(r.ts).toLocaleDateString() : ''),
-    call: v.verdict === 'GUILTY' ? 'Guilty — the claim does not hold up.' : (v.verdict || 'A claim worth checking surfaced.'),
-    confidence: typeof v.confidence === 'number' ? v.confidence : null,
-    gotcha: v.gotchaLine || '',
-    quotes: claims.map((c) => (typeof c === 'string' ? c : (c.text || c.quote || c.claim || ''))).filter(Boolean).slice(0, 2),
-  };
 }
 function rowToMet(r) {
   if (!r) return null;
@@ -602,6 +613,7 @@ function rowToMet(r) {
     people,
     topics: Array.isArray(a.topics) ? a.topics.slice(0, 4) : [],
     summary: a.summary || a.preview || '',
+    verdict: a.verdict || null,
     shared: r.shared,
   };
 }
@@ -709,6 +721,8 @@ const ACTIONS = {
   rmGoal: (el) => { captureProfileInputs(); state.profileDraft.defaultGoals.splice(+el.dataset.i, 1); render(); },
   addLink: () => { captureProfileInputs(); const l = prompt('Add a link'); if (l) state.profileDraft.links.push(l.trim()); render(); },
   rmLink: (el) => { captureProfileInputs(); state.profileDraft.links.splice(+el.dataset.i, 1); render(); },
+  applyProposal: (el) => resolveProposal(el.dataset.id, 'apply'),
+  rejectProposal: (el) => resolveProposal(el.dataset.id, 'reject'),
   profileToPrep: () => go('prep'),
   goPrep: () => go('prep'),
   goPrepInput: () => { state.prep.phase = 'input'; go('prep'); },
@@ -1025,7 +1039,7 @@ function recordHtml() {
 // ---------- screen registry ----------
 const SCREENS = {
   record: { html: recordHtml, mount: () => { if (state.record.phase === 'idle') ACTIONS.startRec(); } },
-  you: { html: profileHtml, mount: () => { if (state.profileMode === 'loading') loadProfile(); } },
+  you: { html: profileHtml, mount: () => { if (state.profileMode === 'loading') loadProfile(); if (!state.proposals) loadProposals(); } },
   prep: { html: prepHtml },
   live: { html: liveHtml, mount: scrollTranscript },
   wall: { html: wallHtml, mount: () => { if (!state.wall) loadWall(); else scrollThread(); } },
@@ -1061,6 +1075,9 @@ function seedDemo() {
     ],
     error: '', preview: null, personImage: '',
   };
+  // optional: preview a specific prep phase (query-gated, for screenshots/the reel only)
+  const ph = params.get('phase');
+  if (ph === 'disambig' || ph === 'searching' || ph === 'input') state.prep.phase = ph;
   // optional: preview the live steady state (query-gated, for screenshots/the reel only)
   if (params.get('live') === 'steady') {
     state.prep.checklist[0].status = 'done'; state.prep.checklist[0].evidence = 'So Relevnt listens and remembers everyone you meet.';

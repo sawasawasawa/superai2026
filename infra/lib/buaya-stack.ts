@@ -4,8 +4,6 @@ import { Construct } from 'constructs';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as iam from 'aws-cdk-lib/aws-iam';
 import * as secretsmanager from 'aws-cdk-lib/aws-secretsmanager';
-import * as sfn from 'aws-cdk-lib/aws-stepfunctions';
-import * as tasks from 'aws-cdk-lib/aws-stepfunctions-tasks';
 import * as lambda from 'aws-cdk-lib/aws-lambda';
 import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as s3n from 'aws-cdk-lib/aws-s3-notifications';
@@ -18,15 +16,13 @@ import { WebSocketLambdaIntegration, HttpLambdaIntegration } from 'aws-cdk-lib/a
  * BUAYA core-first stack.
  *
  * What deploys today (all stable aws-cdk-lib constructs):
- *   - WebSocket API  -> ingest transcripts + push verdicts back to the client
- *   - DynamoDB       -> connectionId -> userId mapping for the push
- *   - Step Functions -> the courtroom: Watcher -> (Choice) -> Prosecutor -> Judge -> Push
- *   - Lambdas        -> one per agent (STUBBED logic; real logic is a TODO in lambda/*.ts)
- *   - Secrets        -> empty entries for Exa / ElevenLabs / Stripe keys (set values after deploy)
+ *   - HTTP + WebSocket APIs -> the app surface + the live Copilot (bind + per-tick suggestions)
+ *   - DynamoDB       -> events (the shared knowledgebase), users, prep sessions, WS connections
+ *   - Lambdas        -> one per capability (real logic in lambda/*.js)
+ *   - Secrets        -> Exa key (live); Stripe key reserved for a future lie-tax beat
  *   - IAM            -> bedrock:Invoke* on the agent roles
  *
- * What is layered in NEXT (see README): AgentCore Memory + S3 Vectors (blackboard/recall),
- * real Bedrock + Exa calls, Transcribe streaming, optional Bailiff -> Stripe.
+ * Async path: recording -> S3 -> Transcribe -> Analyze -> embed into the knowledgebase.
  */
 export class BuayaStack extends cdk.Stack {
   constructor(scope: Construct, id: string, props?: cdk.StackProps) {
@@ -34,8 +30,10 @@ export class BuayaStack extends cdk.Stack {
 
     // --- Secrets (created empty; set the values once with `aws secretsmanager put-secret-value`) ---
     const exaSecret = new secretsmanager.Secret(this, 'ExaApiKey', { secretName: 'buaya/exa-api-key' });
-    const elevenLabsSecret = new secretsmanager.Secret(this, 'ElevenLabsApiKey', { secretName: 'buaya/elevenlabs-api-key' });
-    // Stripe is optional (the lie-tax). Secret is created so the Bailiff can be added later without a redeploy churn.
+    // Vercel AI Gateway key for /ask generation. Value set out of band with `aws secretsmanager
+    // put-secret-value --secret-id buaya/ai-gateway-key`, so the key never lives in source or env.
+    const aiGatewaySecret = new secretsmanager.Secret(this, 'AiGatewayKey', { secretName: 'buaya/ai-gateway-key' });
+    // Stripe is reserved (a future "lie-tax" beat). Secret is created so it can be wired later without a redeploy churn.
     new secretsmanager.Secret(this, 'StripeApiKey', { secretName: 'buaya/stripe-api-key' });
 
     // --- Connections table: WebSocket connectionId -> userId (for realtime push) ---
@@ -83,45 +81,9 @@ export class BuayaStack extends cdk.Stack {
         environment: env,
       });
 
-    // --- Agent Lambdas (STUBBED; see lambda/*.ts for the TODO hooks) ---
-    const watcherFn = makeFn('WatcherFn', 'watcher');
-    const prosecutorFn = makeFn('ProsecutorFn', 'prosecutor', { EXA_SECRET_ARN: exaSecret.secretArn });
-    const judgeFn = makeFn('JudgeFn', 'judge', { ELEVENLABS_SECRET_ARN: elevenLabsSecret.secretArn });
-    prosecutorFn.addToRolePolicy(bedrockInvoke);
-    judgeFn.addToRolePolicy(bedrockInvoke);
-    exaSecret.grantRead(prosecutorFn);
-    elevenLabsSecret.grantRead(judgeFn);
-
     // Scout: Exa-powered person discovery + disambiguation (invoked by prep.js, no HTTP route).
     const scoutFn = makeFn('ScoutFn', 'scout', { EXA_SECRET_ARN: exaSecret.secretArn });
     exaSecret.grantRead(scoutFn);
-
-    // --- Push Lambda: posts the verdict back over the WebSocket (CALLBACK_URL wired after the API exists) ---
-    const pushFn = makeFn('PushFn', 'push', { TABLE_NAME: connections.tableName });
-    connections.grantReadData(pushFn);
-
-    // --- Step Functions: the courtroom ---
-    const watcher = new tasks.LambdaInvoke(this, 'Watcher', { lambdaFunction: watcherFn, outputPath: '$.Payload' });
-    const prosecutor = new tasks.LambdaInvoke(this, 'Prosecutor', { lambdaFunction: prosecutorFn, outputPath: '$.Payload' });
-    const judge = new tasks.LambdaInvoke(this, 'Judge', { lambdaFunction: judgeFn, outputPath: '$.Payload' });
-    const push = new tasks.LambdaInvoke(this, 'Push', { lambdaFunction: pushFn, outputPath: '$.Payload' });
-    const noCase = new sfn.Pass(this, 'NoCaseOpened');
-
-    const courtroom = watcher.next(
-      new sfn.Choice(this, 'WorthProsecuting')
-        .when(sfn.Condition.booleanEquals('$.openCase', true), prosecutor.next(judge).next(push))
-        .otherwise(noCase),
-    );
-
-    const stateMachine = new sfn.StateMachine(this, 'CourtroomSM', {
-      definitionBody: sfn.DefinitionBody.fromChainable(courtroom),
-      timeout: cdk.Duration.minutes(5),
-    });
-
-    // --- Ingest Lambda: WebSocket default route starts a courtroom execution per transcript ---
-    const ingestFn = makeFn('IngestFn', 'ingest');
-    stateMachine.grantStartExecution(ingestFn);
-    ingestFn.addEnvironment('STATE_MACHINE_ARN', stateMachine.stateMachineArn);
 
     // --- Connection lifecycle Lambdas ---
     const connectFn = makeFn('ConnectFn', 'ws-connect', { TABLE_NAME: connections.tableName });
@@ -133,7 +95,6 @@ export class BuayaStack extends cdk.Stack {
     const wsApi = new WebSocketApi(this, 'BuayaWs', {
       connectRouteOptions: { integration: new WebSocketLambdaIntegration('ConnectInt', connectFn) },
       disconnectRouteOptions: { integration: new WebSocketLambdaIntegration('DisconnectInt', disconnectFn) },
-      defaultRouteOptions: { integration: new WebSocketLambdaIntegration('DefaultInt', ingestFn) },
     });
     const stage = new WebSocketStage(this, 'BuayaWsStage', {
       webSocketApi: wsApi,
@@ -141,12 +102,6 @@ export class BuayaStack extends cdk.Stack {
       autoDeploy: true,
     });
 
-    // Wire the push Lambda back to the WebSocket management endpoint.
-    pushFn.addEnvironment(
-      'CALLBACK_URL',
-      `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
-    );
-    wsApi.grantManageConnections(pushFn);
 
     // --- Per-user profiles + event timeline (the blackboard), exposed via an HTTP API ---
     const usersTable = new dynamodb.Table(this, 'BuayaUsers', {
@@ -225,7 +180,7 @@ export class BuayaStack extends cdk.Stack {
     wsApi.addRoute('bind', { integration: new WebSocketLambdaIntegration('BindInt', wsBindFn) });
     wsApi.addRoute('copilot', { integration: new WebSocketLambdaIntegration('CopilotInt', copilotFn) });
 
-    // The Copilot pushes ticks straight back over the WebSocket (same pattern as pushFn).
+    // The Copilot pushes ticks straight back over the WebSocket via the management endpoint.
     copilotFn.addEnvironment(
       'CALLBACK_URL',
       `https://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
@@ -268,21 +223,23 @@ export class BuayaStack extends cdk.Stack {
 
     // RAG "ask your conversations": embed the question, retrieve top-k, generate a grounded, cited
     // answer. Generation is routed through Vercel AI Gateway (a single provider-agnostic endpoint with
-    // built-in failover + spend observability) when AI_GATEWAY_API_KEY is set; if the key is absent or
+    // built-in failover + spend observability) when the Gateway key is present; if the key is absent or
     // the Gateway call fails, generation falls back to Amazon Bedrock (Nova Pro, then Nova Lite), so the
     // answer never hard-fails. Titan v2 handles the embeddings. The grounding gate lives inside ask.js
-    // (drops uncited claims). The Gateway key is supplied at deploy time from the shell env (never
-    // committed); AI_GATEWAY_MODEL is the provider/model id the Gateway routes to.
+    // (drops uncited claims). The Gateway key is read at runtime from Secrets Manager via
+    // AI_GATEWAY_SECRET_ARN (never a plaintext env var or in source); AI_GATEWAY_MODEL is the
+    // provider/model id the Gateway routes to.
     const askFn = makeFn('AskFn', 'ask', {
       EVENTS_TABLE: eventsTable.tableName,
       EMBED_MODEL_ID: 'amazon.titan-embed-text-v2:0',
       MODEL_ID: 'us.amazon.nova-pro-v1:0',
       FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
-      AI_GATEWAY_API_KEY: process.env.AI_GATEWAY_API_KEY || '',
+      AI_GATEWAY_SECRET_ARN: aiGatewaySecret.secretArn,
       AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7',
     }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
     askFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadData(askFn);
+    aiGatewaySecret.grantRead(askFn);
     httpApi.addRoutes({ path: '/ask', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('AskInt', askFn) });
 
     // Conversation prep: Scout + Brief + editable checklist, all in one Lambda.
@@ -327,7 +284,7 @@ export class BuayaStack extends cdk.Stack {
     // --- Recordings + async re-transcription/analysis (upgrade the live transcript in place) ---
     // The browser uploads the raw WAV to recordings/{userId}/{sessionTs}.wav. An ObjectCreated
     // event kicks a Transcribe BATCH job (more accurate than the live stream, with speaker
-    // labels). On COMPLETED, AnalyzeFn cleans + analyzes (enrichment + courtroom verdict) and
+    // labels). On COMPLETED, AnalyzeFn cleans + analyzes (enrichment + Exa people search) and
     // upserts the SAME BuayaEvents row (userId, sessionTs): text -> batch transcript, liveText
     // preserved, analysis attached, status="analyzed". sessionTs is the join key end to end.
     const recordings = new s3.Bucket(this, 'Recordings', {
@@ -393,6 +350,28 @@ export class BuayaStack extends cdk.Stack {
       targets: [new targets.LambdaFunction(analyzeFn)],
     });
 
+    // --- Knowledgebase self-improvement loop ---
+    // After AnalyzeFn upgrades a conversation, CuratorFn (invoked async) tidies the KB (a consolidated
+    // takeaway on the event) and proposes durable updates to the recording user's standing context.
+    // The personal-context proposals are human-in-the-loop: pending until approved via /context/resolve.
+    const curatorFn = makeFn('CuratorFn', 'curator', {
+      EVENTS_TABLE: eventsTable.tableName,
+      USERS_TABLE: usersTable.tableName,
+      MODEL_ID: M_NOVAPRO,
+      FALLBACK_MODEL_ID: M_NOVALITE,
+    }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
+    curatorFn.addToRolePolicy(bedrockInvoke);
+    eventsTable.grantReadWriteData(curatorFn);
+    usersTable.grantReadWriteData(curatorFn);
+    curatorFn.grantInvoke(analyzeFn);
+    analyzeFn.addEnvironment('CURATOR_FN', curatorFn.functionName);
+
+    // Human-in-the-loop review of the curator's personal-context proposals.
+    const contextFn = makeFn('ContextFn', 'context', { USERS_TABLE: usersTable.tableName });
+    usersTable.grantReadWriteData(contextFn);
+    httpApi.addRoutes({ path: '/context', methods: [HttpMethod.GET], integration: new HttpLambdaIntegration('ContextGetInt', contextFn) });
+    httpApi.addRoutes({ path: '/context/resolve', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('ContextResolveInt', contextFn) });
+
     // --- Enrichment backfill: tag + classify + (text-inferred) diarize existing transcripts ---
     // Invoke directly to backfill (pass {"force":true} to re-enrich). Additive only.
     const enrichFn = makeFn(
@@ -413,7 +392,6 @@ export class BuayaStack extends cdk.Stack {
       value: `wss://${wsApi.apiId}.execute-api.${this.region}.amazonaws.com/${stage.stageName}`,
       description: 'Connect the iPhone app / wall here; send {"transcript":"..."} on the default route',
     });
-    new cdk.CfnOutput(this, 'StateMachineArn', { value: stateMachine.stateMachineArn });
     new cdk.CfnOutput(this, 'RecordingsBucket', {
       value: recordings.bucketName,
       description: 'Browser PUTs recordings/{userId}/{sessionTs}.wav here; set as window.BUAYA_BUCKET',

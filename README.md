@@ -2,7 +2,7 @@
 
 **A wearable second brain for real conversations.**
 
-Clip on a mic, talk to someone, and Relevnt does the remembering and the follow-through for you. Before a meeting it researches the person and preps you. During, a live copilot keeps you on goal. After, it re-transcribes with speaker labels, extracts who you met and what mattered, drafts the follow-up, delivers a playful courtroom verdict on the talk, and files everything into a shared team knowledgebase that you can simply chat with.
+Clip on a mic, talk to someone, and Relevnt does the remembering and the follow-through for you. Before a meeting it researches the person and preps you. During, a live copilot keeps you on goal. After, it re-transcribes with speaker labels, extracts who you met and what mattered, drafts the follow-up, and files everything into a shared team knowledgebase that you can simply chat with.
 
 Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands). The theme is "build anything, but make it agentic", so this README leads with the agents. The full mandatory disclosure is in **[AGENTIC_ARCHITECTURE.md](./AGENTIC_ARCHITECTURE.md)**.
 
@@ -15,6 +15,7 @@ Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands)
 | What | Where |
 |------|-------|
 | **Live app (the product)** | https://web-puce-three-13.vercel.app/app.html |
+| **Judge login (HTTP Basic Auth)** | username **`judge`** · password **`superai2026`** (read-only demo account) |
 | **Live recorder (raw streaming transcribe)** | https://web-puce-three-13.vercel.app/ |
 | **Source repo** | https://github.com/sawasawasawa/superai2026 |
 | **Backend** | AWS `BuayaStack`, region `us-west-2` (API Gateway v2 WebSocket + HTTP, Lambda, DynamoDB, S3, Transcribe, Bedrock) |
@@ -22,8 +23,9 @@ Built for the **SuperAI NEXT 2026** hackathon (36h agentic AI, Marina Bay Sands)
 | **Agentic Architecture Disclosure** | [AGENTIC_ARCHITECTURE.md](./AGENTIC_ARCHITECTURE.md) (judging dimensions 1 to 6) |
 | **Product and UX design** | [docs/DESIGN.md](./docs/DESIGN.md) |
 | **Backend architecture** | [infra/ARCHITECTURE.md](./infra/ARCHITECTURE.md) |
+| **Stack / deployment diagram** | [docs/STACK.md](./docs/STACK.md) (Vercel edge + AWS BuayaStack + AI Gateway) |
 
-**Access:** the live app is gated by HTTP Basic Auth for the team. Demo credentials are provided in the DoraHacks submission notes. The source repository is public, so judges can review all code, infrastructure, and architecture without credentials.
+**Access:** the live app is gated by HTTP Basic Auth. Judges can log in with **username `judge` / password `superai2026`** (a read-only demo account). The source repository is public, so all code, infrastructure, and architecture can be reviewed without credentials. The live app reaches the deployed AWS backend directly; AWS session credentials are never shipped to the public frontend (recording is run locally by the team, and live demos are prohibited on the WEKA stage in any case).
 
 ---
 
@@ -34,6 +36,9 @@ Real conversations are where work actually happens, and they evaporate the momen
 Relevnt closes that loop. It treats every conversation as a first class object: prepared for, captured, understood, acted on, and remembered, with agents doing the work at each stage.
 
 ## How it works: the conversation loop
+
+<img width="1264" height="697" alt="how it works the conversation loop" src="https://github.com/user-attachments/assets/4f77fcdf-9a1b-4a4c-bba9-e731dc144ece" />
+
 
 ```mermaid
 flowchart LR
@@ -46,7 +51,7 @@ flowchart LR
   Brief[Briefer agent<br/>brief + checklist]:::agent
   H2([Have the conversation]):::human
   Live[Live Copilot<br/>real-time nudges]:::agent
-  Analyze[AnalyzeFn<br/>transcribe + extract + verdict]:::agent
+  Analyze[AnalyzeFn<br/>transcribe + extract + enrich]:::agent
   H3([Review, edit, send follow-up]):::human
   KB[(Team knowledgebase<br/>DynamoDB + embeddings)]:::store
   Ask[Ask agent<br/>grounded RAG]:::agent
@@ -63,7 +68,7 @@ flowchart LR
 The product surfaces this loop as **three screens**:
 
 1. **Prep and Research** (before the talk). You name who you are about to meet. The **Scout** agent researches the person and their company with Exa, disambiguating when the name is ambiguous, and the **Briefer** agent turns the dossier into a one page brief plus an editable goal checklist.
-2. **Assistant** (during and right after). You hit record. Amazon Transcribe streams the words back live. A **Live Copilot** watches the rolling transcript and surfaces occasional, single, on-goal nudges over a WebSocket. On stop, the audio is uploaded and the row is upgraded in place by a higher accuracy batch pass with speaker labels, then enriched into a summary, topics, people, a follow-up draft, and a verdict.
+2. **Assistant** (during and right after). You hit record. Amazon Transcribe streams the words back live. A **Live Copilot** watches the rolling transcript and surfaces occasional, single, on-goal nudges over a WebSocket. On stop, the audio is uploaded and the row is upgraded in place by a higher accuracy batch pass with speaker labels, then enriched into a summary, topics, people, and a follow-up draft.
 3. **Knowledgebase / Wall** (after, the shared memory). Everyone's conversations in one place. Instead of keyword search you **chat with the knowledgebase**: the **Ask** agent retrieves the relevant conversations and answers with citations and an honesty footer, so every claim is grounded in a real transcript.
 
 ## The agents (at a glance)
@@ -74,7 +79,7 @@ The product surfaces this loop as **three screens**:
 | **Briefer** | `briefer-core.js` (via `prep.js`) | Dossier to structured brief + editable action checklist | Bedrock Converse |
 | **Prep orchestrator** | `prep.js` | Sequences profile to Scout to Briefer; persists a prep session; handles human disambiguation | DynamoDB `BuayaPrep` |
 | **Live Copilot** | `copilot.js` | Per tick: auto checks satisfied checklist items, names where the talk is heading, occasionally nudges | Bedrock Converse, API Gateway WebSocket |
-| **AnalyzeFn** | `analyze.js` | Post call: batch transcript, infer speaker names from in-conversation cues, summary, topics, people, Exa enrichment, verdict, embedding | Transcribe, S3, Bedrock (Claude + Titan), Exa |
+| **AnalyzeFn** | `analyze.js` | Post call: batch transcript, infer speaker names from in-conversation cues, summary, topics, people, Exa enrichment, embedding | Transcribe, S3, Bedrock (Claude + Titan), Exa |
 | **Ask (RAG)** | `ask.js` | Grounded Q&A over the knowledgebase: time window detection, kNN retrieval, generation, a grounding gate that drops uncited claims, widen and salvage fallbacks | DynamoDB, Bedrock (Titan embeddings + Nova generation) |
 | **Semantic search** | `semantic-search.js` | Titan embed + cosine kNN retrieval | DynamoDB, Bedrock Titan |
 
@@ -84,7 +89,6 @@ Full reasoning, autonomy, orchestration, human-in-the-loop, and failure-handling
 
 - **Top 5 Overall.** A real, deployed, working app on AWS and Vercel (this repo).
 - **Best use of Exa.** Exa is the intelligence behind the Prep flow: the Scout agent uses Exa people search and content retrieval to research a person before you meet them, and `AnalyzeFn` uses Exa to enrich the people it extracts from a conversation.
-- **Best use of Stripe.** Reserved and scaffolded (a "pay the fine" beat on a guilty verdict). The secret slot exists in the stack; the charge is not wired. See the honesty notes below.
 
 ## Repository layout
 
@@ -104,8 +108,7 @@ Full reasoning, autonomy, orchestration, human-in-the-loop, and failure-handling
 |  |- bin/buaya.ts              CDK app entry
 |  |- lambda/                   all handlers (agents + API + async pipeline)
 |  \- ARCHITECTURE.md           backend architecture, with diagrams
-|- docs/                        design doc + architecture diagrams
-\- buaya_case/                  the 3D printable pendant case (the physical prop)
+\- docs/                        design doc + architecture diagrams
 ```
 
 ## Run it locally
@@ -130,17 +133,4 @@ npx cdk deploy                             # full deploy (use --profile for the 
 npx cdk deploy --hotswap                   # code-only Lambda changes in seconds
 ```
 
-One manual step has no CloudFormation resource: enable the Bedrock models once per account (Bedrock console, Model access). Everything else is code. After deploy, set the three Secrets Manager values (`buaya/exa-api-key`, `buaya/elevenlabs-api-key`, `buaya/stripe-api-key`).
-
-## Honesty notes
-
-We keep the claims grounded (the same discipline the Ask agent enforces on itself):
-
-- The Step Functions "courtroom" graph (Watcher, Prosecutor, Judge) exists in the stack as orchestration scaffolding, but the real post-call analysis and verdict run in a single Lambda, `AnalyzeFn`. We do not claim a fully autonomous multi-agent courtroom produces the verdict.
-- Relevnt does not learn or self improve between runs. There is no online training loop.
-- ElevenLabs (spoken verdict) and Stripe (a charge on a guilty verdict) are reserved: the secret slots and UI affordances exist, but the calls are not wired.
-- Bedrock Claude access is intermittent in the hackathon sandbox, so the RAG path runs on the reliable Amazon native models (Titan embeddings + Nova generation) with model fallbacks throughout.
-
-## The physical prop
-
-`buaya_case/` is a parametric, watertight, single piece 3D printable case (a crocodile pendant) that holds a DJI Mic Mini transmitter (26.55 x 26.06 x 15.96 mm). It is the wearable that makes Relevnt a "clip it on and talk" product rather than a phone on the table. See [buaya_case/README.md](./buaya_case/README.md) for the print and fit guide.
+One manual step has no CloudFormation resource: enable the Bedrock models once per account (Bedrock console, Model access). Everything else is code. After deploy, set the Exa API key secret (`buaya/exa-api-key`).

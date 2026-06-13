@@ -42,15 +42,14 @@ Why a fleet rather than one big agent: each conversation stage has a different g
 | **API Gateway v2 WebSocket** | Live Copilot, push | Real-time tick in and nudge out during a conversation |
 | **API Gateway v2 HTTP** | the web app | REST surface: `/prep`, `/me`, `/browse`, `/event`, `/ask`, `/semantic`, `/follow-up`, and more |
 | **Amazon EventBridge** | the async pipeline | Fire AnalyzeFn when a Transcribe batch job completes |
-| **AWS Secrets Manager** | Scout, AnalyzeFn | Exa, ElevenLabs (reserved), Stripe (reserved) keys |
+| **AWS Secrets Manager** | Scout, AnalyzeFn | Exa API key |
 
 ## 4. Orchestration: how do the agents coordinate?
 
 Coordination is event driven through a shared DynamoDB blackboard plus two real triggers, rather than agents calling each other directly.
 
 - **Prep is an in process pipeline.** `prep.js` calls Scout, branches on the result, calls Briefer, and writes a `BuayaPrep` session. The web client binds that session to the live conversation.
-- **The post-call pipeline is event driven.** On stop, the browser uploads the WAV to S3. The S3 `ObjectCreated` event triggers `transcribe-batch.js`, which starts a Transcribe job. When that job completes, EventBridge fires `AnalyzeFn`, which upgrades the same `BuayaEvents` row in place (keyed by `sessionTs`, the single join key across the audio, the live row, the batch output, and the analysis). No polling, no orchestrator holding state.
-- **A Step Functions state machine** (`CourtroomSM`: Watcher to Choice to Prosecutor to Judge to Push) is provisioned as the live verdict orchestration and as the visual for this disclosure. **Honest scope:** the real analysis and verdict run in `AnalyzeFn`; the Step Functions agents are scaffolding, not the production path. We call this out rather than imply a fully autonomous courtroom.
+- **The post-call pipeline is event driven.** On stop, the browser uploads the WAV to S3. The S3 `ObjectCreated` event triggers `transcribe-batch.js`, which starts a Transcribe job. When that job completes, EventBridge fires `AnalyzeFn`, which upgrades the same `BuayaEvents` row in place (keyed by `sessionTs`, the single join key across the audio, the live row, the batch output, and the analysis). No polling, no orchestrator holding state. The post-call analysis and Exa enrichment run inside `AnalyzeFn`.
 - **The knowledgebase is the long term coordination layer.** Every agent reads from and writes to the same conversation store, so one teammate's captured conversation is immediately available to another teammate's Ask query.
 
 ## 5. Human-in-the-Loop: where does a human intervene?
@@ -79,4 +78,4 @@ Failure handling is the most engineered part of the system, because the demo dat
 
 ## What is genuinely autonomous vs. assisted
 
-To keep this honest: the strongest autonomy is in **Scout** (path selection and disambiguation), **Live Copilot** (the silence-by-default nudge decision), and **Ask** (window detection, retrieval routing, and the grounding gate with its widen/salvage recovery). The post-call analysis is a single powerful agent step rather than a multi-agent negotiation. The Step Functions courtroom and the Stripe/ElevenLabs beats are scaffolded, not live. The human approves every outbound action.
+To keep this honest: the strongest autonomy is in **Scout** (path selection and disambiguation), **Live Copilot** (the silence-by-default nudge decision), and **Ask** (window detection, retrieval routing, and the grounding gate with its widen/salvage recovery). The post-call analysis is a single powerful agent step rather than a multi-agent negotiation. The human approves every outbound action.

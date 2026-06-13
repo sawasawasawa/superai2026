@@ -108,6 +108,10 @@ export function transcriptContent(ev, userId) {
     ${peopleChips}${topicChips}
   </div>`;
 
+  // Courtroom verdict (analyze.js output). Only renders when the backend supplies a verdict object;
+  // absent on conversations that have not been adjudicated, so nothing shows for those.
+  const verdictBlock = verdictCard(analysis.verdict);
+
   // Transcript card: diarized speaker turns as tline rows (alternate speakers get the accent).
   let lines;
   const turns = parseTurns(text);
@@ -133,7 +137,36 @@ export function transcriptContent(ev, userId) {
     ${lines}
   </div>`;
 
-  return `${headCard}${thread}`;
+  return `${headCard}${verdictBlock}${thread}`;
+}
+
+// Courtroom verdict card (design verdict block). Tolerant of analyze.js output shapes:
+// { caseName?, openCase (bool or question), evidence[], verdict, confidence, gotchaLine|gotcha }.
+// Returns '' when there is no verdict so it never shows an empty shell.
+export function verdictCard(v) {
+  if (!v || typeof v !== 'object') return '';
+  const open = (typeof v.openCase === 'string' && v.openCase) || v.case || v.question || '';
+  const call = v.verdict || v.call || '';
+  const hasCase = v.openCase === true || open;
+  if (!hasCase && !call) return '';
+  if (call === 'NO_CASE' && !open) return '';
+  const ev = Array.isArray(v.evidence) ? v.evidence : [];
+  const caseName = String(v.caseName || v.title || 'courtroom verdict').toUpperCase();
+  const conf = (typeof v.confidence === 'number') ? v.confidence.toFixed(2) : (v.confidence || '');
+  const unquote = (s) => String(s).replace(/^["“‘']+|["”’']+$/g, '');
+  const gotcha = v.gotchaLine || v.gotcha || '';
+  const callText = call === 'GUILTY' ? 'Guilty - the claim does not hold up.' : call;
+  const evHtml = ev.map((e) => `<div class="ev-line">&ldquo;${esc(unquote(e))}&rdquo;</div>`).join('');
+  return `<div class="verdict">
+    <div class="verdict-h"><span class="gavel">&#9878;</span> ${esc(caseName)}</div>
+    ${open ? `<div class="verdict-case">${esc(open)}</div>` : ''}
+    ${evHtml ? `<div class="verdict-ev">${evHtml}</div>` : ''}
+    ${(callText || conf) ? `<div class="verdict-row">
+      ${callText ? `<span class="verdict-call">${esc(callText)}</span>` : '<span></span>'}
+      ${conf ? `<span class="verdict-conf">confidence ${esc(String(conf))}</span>` : ''}
+    </div>` : ''}
+    ${gotcha ? `<div class="verdict-gotcha">&ldquo;${esc(unquote(gotcha))}&rdquo;</div>` : ''}
+  </div>`;
 }
 
 // ---- Async mount (fetch + re-render) ----

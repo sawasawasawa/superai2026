@@ -45,6 +45,9 @@ async function request(method, path, body) {
 // ---- Profile (Feature 1) ----
 export const getMe = (userId) => request('GET', `/me?userId=${encodeURIComponent(userId)}`);
 export const putMe = (profile) => request('PUT', '/me', profile);
+// Curator proposals (human-in-the-loop personal-context updates from your conversations)
+export const getProposals = (userId) => request('GET', `/context?userId=${encodeURIComponent(userId)}`);
+export const resolveProposal = (userId, id, action, value) => request('POST', '/context/resolve', { userId, id, action, value });
 
 // ---- Prep (Feature 2) ----
 export const startPrep = (payload) => request('POST', '/prep', payload);
