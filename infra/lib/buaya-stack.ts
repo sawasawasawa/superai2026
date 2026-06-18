@@ -143,8 +143,8 @@ export class BuayaStack extends cdk.Stack {
       PREP_TABLE: prepTable.tableName,
       USERS_TABLE: usersTable.tableName,
       EXA_SECRET_ARN: exaSecret.secretArn,
-      // Opus 4.6 is the enabled Claude model in this account. Sonnet 4.6 is subscription-blocked.
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: Nova Pro for the structured brief (Opus was ~20x the price; fallback chain keeps quality).
+      MODEL_ID: M_NOVAPRO,
     }, { timeout: cdk.Duration.seconds(60) });
     prepTable.grantReadWriteData(prepFn);
     usersTable.grantReadData(prepFn);
@@ -155,7 +155,8 @@ export class BuayaStack extends cdk.Stack {
     const followUpFn = makeFn('FollowUpFn', 'follow-up', {
       PREP_TABLE: prepTable.tableName,
       EXA_SECRET_ARN: exaSecret.secretArn,
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: Nova Pro writes a fine email at ~1/20th Opus cost; volume is low so quality stays the bar.
+      MODEL_ID: M_NOVAPRO,
     }, { timeout: cdk.Duration.seconds(60) });
     prepTable.grantReadData(followUpFn);
     exaSecret.grantRead(followUpFn);
@@ -170,8 +171,8 @@ export class BuayaStack extends cdk.Stack {
     const copilotFn = makeFn('CopilotFn', 'copilot', {
       PREP_TABLE: prepTable.tableName,
       TABLE_NAME: connections.tableName,
-      // Same enabled Opus 4.6 the other Bedrock handlers use (Sonnet 4.6 is subscription-blocked).
-      MODEL_ID: 'us.anthropic.claude-opus-4-6-v1',
+      // Lean: ticks are the highest-frequency LLM path in the app; Nova Lite keeps them near-free.
+      MODEL_ID: M_NOVALITE,
     }, { timeout: cdk.Duration.seconds(45) });
     copilotFn.addToRolePolicy(bedrockInvoke);
     prepTable.grantReadData(copilotFn);
@@ -235,7 +236,7 @@ export class BuayaStack extends cdk.Stack {
       MODEL_ID: 'us.amazon.nova-pro-v1:0',
       FALLBACK_MODEL_ID: 'us.amazon.nova-lite-v1:0',
       AI_GATEWAY_SECRET_ARN: aiGatewaySecret.secretArn,
-      AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-opus-4.7',
+      AI_GATEWAY_MODEL: process.env.AI_GATEWAY_MODEL || 'anthropic/claude-haiku-4.5',
     }, { timeout: cdk.Duration.seconds(60), memorySize: 512 });
     askFn.addToRolePolicy(bedrockInvoke);
     eventsTable.grantReadData(askFn);
@@ -301,11 +302,18 @@ export class BuayaStack extends cdk.Stack {
       ],
     });
 
-    // Kick a batch transcription job for each uploaded recording.
+    // Lean STT: Groq Whisper key (created empty; set with `aws secretsmanager put-secret-value
+    // --secret-id buaya/groq-api-key`). Empty = the original Amazon Transcribe path, unchanged.
+    const groqSecret = new secretsmanager.Secret(this, 'GroqApiKey', { secretName: 'buaya/groq-api-key' });
+
+    // Transcribe each uploaded recording: Groq Whisper when the key is set (~35x cheaper),
+    // falling back to an Amazon Transcribe batch job (size cap, errors, or no key).
     const transcribeBatchFn = makeFn('TranscribeBatchFn', 'transcribe-batch', {
       RECORDINGS_BUCKET: recordings.bucketName,
-    });
+      GROQ_SECRET_ARN: groqSecret.secretArn,
+    }, { timeout: cdk.Duration.minutes(3), memorySize: 1024 }); // room to download + POST the audio
     recordings.grantReadWrite(transcribeBatchFn);
+    groqSecret.grantRead(transcribeBatchFn);
     transcribeBatchFn.addToRolePolicy(
       new iam.PolicyStatement({ actions: ['transcribe:StartTranscriptionJob'], resources: ['*'] }),
     );
@@ -313,6 +321,12 @@ export class BuayaStack extends cdk.Stack {
       s3.EventType.OBJECT_CREATED,
       new s3n.LambdaDestination(transcribeBatchFn),
       { prefix: 'recordings/', suffix: '.wav' },
+    );
+    // The native client uploads compressed audio (m4a, ~0.5MB/min): same pipeline, smaller files.
+    recordings.addEventNotification(
+      s3.EventType.OBJECT_CREATED,
+      new s3n.LambdaDestination(transcribeBatchFn),
+      { prefix: 'recordings/', suffix: '.m4a' },
     );
 
     // On batch completion: clean + analyze (enrichment + verdict) and upgrade the original row.
@@ -339,6 +353,20 @@ export class BuayaStack extends cdk.Stack {
     recordings.grantRead(analyzeFn);
     eventsTable.grantReadWriteData(analyzeFn);
     exaSecret.grantRead(analyzeFn);
+    // Lean STT: transcribe-batch invokes AnalyzeFn directly on the Groq path (no Transcribe job).
+    analyzeFn.grantInvoke(transcribeBatchFn);
+    transcribeBatchFn.addEnvironment('ANALYZE_FN', analyzeFn.functionName);
+
+    // Presigned recording uploads: the native client PUTs audio without ever holding AWS creds.
+    const uploadUrlFn = makeFn('UploadUrlFn', 'upload-url', { RECORDINGS_BUCKET: recordings.bucketName });
+    recordings.grantPut(uploadUrlFn);
+    httpApi.addRoutes({ path: '/upload-url', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('UploadUrlInt', uploadUrlFn) });
+
+    // Rolling live transcription: short chunks (and a larger fixing window) -> Groq Whisper.
+    // Display-only; the full-file batch pass on stop remains the stored truth.
+    const sttChunkFn = makeFn('SttChunkFn', 'stt-chunk', { GROQ_SECRET_ARN: groqSecret.secretArn }, { memorySize: 512 });
+    groqSecret.grantRead(sttChunkFn);
+    httpApi.addRoutes({ path: '/stt-chunk', methods: [HttpMethod.POST], integration: new HttpLambdaIntegration('SttChunkInt', sttChunkFn) });
 
     // EventBridge fires on every Transcribe job state change; we act on COMPLETED/FAILED.
     new events.Rule(this, 'TranscribeDone', {

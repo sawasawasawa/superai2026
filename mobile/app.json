@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "Relevnt",
+    "slug": "relevnt",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "app.relevnt.mobile",
+      "appleTeamId": "JT6E2322WF",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Relevnt records your conversations so it can transcribe and remember them for you.",
+        "NSSpeechRecognitionUsageDescription": "Relevnt shows live captions while you record, processed on this device.",
+        "UIBackgroundModes": [
+          "audio"
+        ]
+      }
+    },
+    "android": {
+      "package": "app.relevnt.mobile",
+      "permissions": [
+        "RECORD_AUDIO"
+      ],
+      "adaptiveIcon": {
+        "backgroundColor": "#E6F4FE",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "extra": {
+      "apiUrl": "https://du0l1btqib.execute-api.us-west-2.amazonaws.com",
+      "defaultUserId": "buaya"
+    },
+    "plugins": [
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Relevnt records your conversations so it can transcribe and remember them for you.",
+          "speechRecognitionPermission": "Relevnt shows live captions while you record, processed on this device."
+        }
+      ],
+      "expo-audio"
+    ]
+  }
+}

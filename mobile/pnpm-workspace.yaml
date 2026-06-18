@@ -1,0 +1,2 @@
+patchedDependencies:
+  expo-modules-jsi@56.0.9: patches/expo-modules-jsi@56.0.9.patch

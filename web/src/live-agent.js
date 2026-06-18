@@ -9,8 +9,11 @@
 // topic/done list and the suggested next topic.
 
 const ENDPOINT = window.LIVE_AGENT_URL || "/api/live-agent";
-const TICK_MS = 6000; // how often we check for new speech
-const MIN_DELTA_CHARS = 40; // skip ticks with little new content (cost + latency)
+// Lean: 45s cadence (was 6s) and OPT-IN. Each tick is a model call; at 6s an hour of talk
+// burned hundreds of calls. Off by default; the user enables it per device from the panel.
+const TICK_MS = 45000; // how often we check for new speech
+const MIN_DELTA_CHARS = 120; // skip ticks with little new content (cost + latency)
+const OPTIN_KEY = "relevnt_live_agent"; // localStorage: "on" enables the agent on this device
 
 let lastLen = 0;
 let topics = []; // [{ name, status: 'open' | 'done' }]
@@ -22,6 +25,8 @@ function escapeHtml(s) {
   );
 }
 
+const enabled = () => { try { return localStorage.getItem(OPTIN_KEY) === "on"; } catch { return false; } };
+
 function ensurePanel() {
   let el = document.getElementById("liveAgent");
   if (el) return el;
@@ -31,13 +36,29 @@ function ensurePanel() {
     "background:#fff;border:1.5px solid var(--ink,#111);border-radius:12px;padding:12px;margin:10px 0";
   el.innerHTML =
     '<div style="font-weight:700;margin-bottom:6px">&#129517; Live agenda ' +
-    '<span style="font-weight:400;opacity:.6;font-size:12px">(AI, beta)</span></div>' +
-    '<div id="laTopics" class="sub">listening&hellip;</div>' +
+    '<span style="font-weight:400;opacity:.6;font-size:12px">(AI, beta)</span> ' +
+    '<button id="laToggle" style="float:right;font-size:12px;border:1px solid #ccc;border-radius:8px;' +
+    'background:#fafafa;padding:2px 10px;cursor:pointer"></button></div>' +
+    '<div id="laTopics" class="sub"></div>' +
     '<div id="laSuggest" style="margin-top:6px"></div>';
   const out = document.getElementById("out");
   if (out && out.parentNode) out.parentNode.insertBefore(el, out.nextSibling);
   else document.body.appendChild(el);
+  const btn = el.querySelector("#laToggle");
+  if (btn) btn.addEventListener("click", () => {
+    try { localStorage.setItem(OPTIN_KEY, enabled() ? "off" : "on"); } catch {}
+    syncToggle();
+  });
+  syncToggle();
   return el;
+}
+
+function syncToggle() {
+  const btn = document.getElementById("laToggle");
+  const t = document.getElementById("laTopics");
+  if (btn) btn.textContent = enabled() ? "turn off" : "turn on";
+  if (t && !enabled()) t.innerHTML = '<span class="sub">off (saves cost + battery). Turn on for topic tracking.</span>';
+  if (t && enabled() && !topics.length) t.innerHTML = "listening&hellip;";
 }
 
 function render(suggestion, rationale) {
@@ -60,7 +81,7 @@ function render(suggestion, rationale) {
 }
 
 async function tick() {
-  if (inFlight) return;
+  if (!enabled() || inFlight) return;
   const full = (document.querySelector("#out .final")?.textContent || "").trim();
   if (full.length - lastLen < MIN_DELTA_CHARS) return;
   const delta = full.slice(lastLen);

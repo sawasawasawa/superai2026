@@ -34,32 +34,46 @@ async function deriveNames(diarizedText, ownerHint) {
 // original BuayaEvents row IN PLACE: text -> batch transcript, liveText preserved, analysis attached,
 // status -> "analyzed". The live and async transcripts are matched by (userId, sessionTs).
 exports.handler = async (event) => {
-  const detail = (event && event.detail) || {};
-  const jobName = detail.TranscriptionJobName;
-  const status = detail.TranscriptionJobStatus;
-  if (!jobName) { console.warn('no TranscriptionJobName in event'); return; }
-  if (status !== 'COMPLETED') { console.warn('job not completed', jobName, status); return; }
+  let userId; let sessionTs; let transcript;
 
-  let job;
-  try {
-    job = (await tx.send(new GetTranscriptionJobCommand({ TranscriptionJobName: jobName }))).TranscriptionJob;
-  } catch (e) {
-    console.error('GetTranscriptionJob failed', e && e.message);
-    return;
+  if (event && event.lean && event.transcriptKey && event.userId && event.ts) {
+    // Lean STT path: transcribe-batch.js already transcribed (Groq Whisper) and stored plain text;
+    // it invokes us directly with the pointer. No Transcribe job, no EventBridge. Whisper text has
+    // no spk_N labels, so the speaker-name derivation below simply skips (it is gated on spk_N).
+    userId = String(event.userId);
+    sessionTs = Number(event.ts);
+    const obj = await s3.send(new GetObjectCommand({ Bucket: process.env.RECORDINGS_BUCKET, Key: String(event.transcriptKey) }));
+    const data = JSON.parse(await obj.Body.transformToString());
+    transcript = String((data && data.text) || '').trim();
+    if (!transcript || transcript.length < 5) { console.warn('empty lean transcript', userId, sessionTs); return; }
+  } else {
+    const detail = (event && event.detail) || {};
+    const jobName = detail.TranscriptionJobName;
+    const status = detail.TranscriptionJobStatus;
+    if (!jobName) { console.warn('no TranscriptionJobName in event'); return; }
+    if (status !== 'COMPLETED') { console.warn('job not completed', jobName, status); return; }
+
+    let job;
+    try {
+      job = (await tx.send(new GetTranscriptionJobCommand({ TranscriptionJobName: jobName }))).TranscriptionJob;
+    } catch (e) {
+      console.error('GetTranscriptionJob failed', e && e.message);
+      return;
+    }
+    const uri = job && job.Transcript && job.Transcript.TranscriptFileUri;
+    if (!uri) { console.warn('no transcript uri for', jobName); return; }
+
+    const { bucket, key } = parseS3Uri(uri); // key: transcripts/{userId}/{sessionTs}.json
+    const km = key.match(/transcripts\/(.+)\/(\d+)\.json$/);
+    if (!km) { console.warn('cannot parse output key', key); return; }
+    userId = decodeURIComponent(km[1]);
+    sessionTs = Number(km[2]);
+
+    const obj = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+    const data = JSON.parse(await obj.Body.transformToString());
+    transcript = diarize((data && data.results) || {});
+    if (!transcript || transcript.length < 5) { console.warn('empty batch transcript', userId, sessionTs); return; }
   }
-  const uri = job && job.Transcript && job.Transcript.TranscriptFileUri;
-  if (!uri) { console.warn('no transcript uri for', jobName); return; }
-
-  const { bucket, key } = parseS3Uri(uri); // key: transcripts/{userId}/{sessionTs}.json
-  const km = key.match(/transcripts\/(.+)\/(\d+)\.json$/);
-  if (!km) { console.warn('cannot parse output key', key); return; }
-  const userId = decodeURIComponent(km[1]);
-  const sessionTs = Number(km[2]);
-
-  const obj = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
-  const data = JSON.parse(await obj.Body.transformToString());
-  const transcript = diarize((data && data.results) || {});
-  if (!transcript || transcript.length < 5) { console.warn('empty batch transcript', userId, sessionTs); return; }
 
   // 1) Enrichment + clean (one Claude call, strict JSON out). Wrapped so a Bedrock failure
   // STILL stores the diarized batch transcript (diarization is decoupled from the LLM).

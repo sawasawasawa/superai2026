@@ -35,7 +35,8 @@ const Schema = z.object({
 // real-time tier). Only the gateway key is needed.
 const GATEWAY_URL = 'https://ai-gateway.vercel.sh/v1/chat/completions';
 const GATEWAY_KEY = process.env.AI_GATEWAY_API_KEY || '';
-const MODEL = process.env.LIVE_AGENT_MODEL || 'anthropic/claude-opus-4.7';
+// Lean: this is the highest-frequency model path in the app; Haiku-class keeps it near-free.
+const MODEL = process.env.LIVE_AGENT_MODEL || 'anthropic/claude-haiku-4.5';
 
 const SYSTEM =
   'You are a live conversation copilot listening to a meeting in real time. ' +
